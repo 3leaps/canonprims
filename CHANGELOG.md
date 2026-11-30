@@ -73,10 +73,9 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 - Dependencies and CI tools: Cargo lockfile patch updates (including
   `ryu-js` 1.0.4 and `clap` 4.6.9); the release SBOM image
   (`ghcr.io/fulmenhq/sbom-tools`) moves to the v0.5.16 index digest; goneat
-  v0.6.9, rustup-init 1.29.3, Go 1.26.11 and Node 22.23.5 in CI;
-  `dtolnay/rust-toolchain` at a newer reviewed commit,
-  `actions/download-artifact` v8.0.2, and the manylinux2014 wheel images at
-  tag 2026.11.21-1, each pinned by digest
+  v0.6.9, Go 1.26.11 and Node 22.23.5 in CI; `dtolnay/rust-toolchain` at a
+  newer reviewed commit and `actions/download-artifact` v8.0.2, each pinned by
+  digest
 - The workflow checkers compile and run `scripts/yaml_json.py` from its
   source bytes instead of loading it through the import system, which would
   execute a cached `.pyc` in an untracked `scripts/__pycache__` whose

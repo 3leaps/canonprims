@@ -38,9 +38,9 @@ input.
 
 ### Before changes
 
-- Read the spec before changing either implementation. A behaviour change
+- Read the spec before changing any implementation. A behaviour change
   starts in `docs/spec/`, then the corpus (`scripts/canonical-json-corpus.py`),
-  then both implementations, in the same change.
+  then all four implementations, in the same change.
 - Corpus expectations are written by hand or taken from an RFC. Never
   generate expected bytes with canonprims itself.
 - Keep changes minimal and focused.

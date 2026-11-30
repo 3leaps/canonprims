@@ -126,9 +126,10 @@ tag verification checks the pin in the tagged commit. To change one:
 ## 3. Release workflow
 
 - [ ] The tag-triggered `Release` workflow is green: the tag verified, the
-  committed anchors checked by the pinned decernor, five CLI archives, five
-  Python wheels (each installed alone and tested on its platform), the npm
-  package (installed from its tarball and tested), the source archive, the
+  committed anchors checked by the pinned decernor, five CLI archives, the
+  Python wheel (from 0.2.0 one universal `py3-none-any` wheel, built once,
+  verified, installed and tested; 0.1.x releases had five `cp310-abi3`
+  wheels), the npm package (installed from its tarball and tested), the source archive, the
   SBOM and the release identity uploaded as workflow artifacts. `make release-download` rebuilds the source archive from the
   verified commit and refuses one that differs.
 

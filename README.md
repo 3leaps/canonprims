@@ -120,7 +120,7 @@ cut, err := canon.CanonicalizeNDJSON(journal, 4, canon.DefaultLimits())
 ## What it refuses
 
 Nothing is repaired. Input outside the RFC 8785 / I-JSON domain is refused
-with a named code that is the same in both languages:
+with a named code that is the same in every language:
 
 `invalid_json`, `invalid_utf8`, `duplicate_member`, `lone_surrogate`,
 `noncharacter`, `non_finite_number`, `integer_outside_binary64`, `too_deep`,
@@ -189,13 +189,13 @@ firm: jq 1.6 rejects a jq keyword used as a variable name, and the release
 scripts refuse Python older than 3.11.
 
 The corpus expectations are written by hand or taken from RFC 8785. They are
-not produced by either implementation. `make witness` checks the expected
+not produced by any implementation. `make witness` checks the expected
 bytes of every file-based accept case against ECMAScript `JSON.stringify`
 and against a separate Python checker pinned by commit and sha256
 (`config/witness.sha256`). The Python checker cannot witness the five
 accept cases for ES6-spelled integers, and says so. Neither witness enforces
 the strict input domain, so refusal cases and generated cases rest on the
-two implementations agreeing.
+four implementations agreeing.
 
 ## License
 
