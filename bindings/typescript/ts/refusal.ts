@@ -1,9 +1,8 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
 /**
- * Every refusal code, in spec order. `not_canonical` comes only from check and
- * the helpers that require canonical input; `duplicate_set_element` and
- * `not_an_array` only from the canonical-set helpers.
+ * Every refusal code of the four verbs, in spec order. `not_canonical` comes
+ * only from check and the helpers that require canonical input.
  */
 export const CODES = [
   "too_large",
@@ -16,11 +15,12 @@ export const CODES = [
   "integer_outside_binary64",
   "too_deep",
   "not_canonical",
-  "duplicate_set_element",
-  "not_an_array",
 ] as const;
 
-export type Code = (typeof CODES)[number];
+/** The two refusal codes only the canonical-set helpers produce. */
+export const SET_CODES = ["not_an_array", "duplicate_set_element"] as const;
+
+export type Code = (typeof CODES)[number] | (typeof SET_CODES)[number];
 
 /** The input has no canonical form (or, from {@link check}, is not in it). */
 export class Refusal extends Error {

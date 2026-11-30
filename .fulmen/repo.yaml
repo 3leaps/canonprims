@@ -13,7 +13,13 @@ surfaces: [library, cli]
 bindings:
   rust: shipped         # canonprims-core, canonprims-json (crates.io)
   go: shipped           # github.com/3leaps/canonprims/canon
-  typescript: shipped   # @3leaps/canonprims (npm), bindings/typescript (wasm32, no imports)
-  python: shipped       # canonprims (PyPI), bindings/python (PyO3/maturin, abi3)
+  typescript: shipped   # @3leaps/canonprims (npm), bindings/typescript (native TypeScript, no dependencies)
+  python: shipped       # canonprims (PyPI), bindings/python (pure Python py3-none-any, no dependencies)
 target_registries: [crates_io, go_proxy, npm, pypi]
-extensions: []
+extensions:
+  - id: native-python-implementation
+    scope: python
+    reason: "one universal py3-none-any wheel with no compiler and no dependencies; compiled accelerator wheels remain a possible later addition"
+  - id: native-typescript-implementation
+    scope: typescript
+    reason: "one dependency-free ESM package with no WebAssembly, for Node, Deno, Bun, browsers and edge runtimes"

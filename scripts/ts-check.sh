@@ -11,8 +11,11 @@
 # 3. its corpus result lines equal Rust's, byte for byte;
 # 4. its differential driver equals Rust's on the crosscheck seeds, for
 #    canonicalize and for every composition helper;
-# 5. when Deno or Bun is on PATH, the installed package also loads and agrees
-#    there.
+# 5. Deno and Bun: the installed package loads in each and agrees with Node on
+#    a sample document and on every corpus case (inputs passed as an ES
+#    module, so no runtime needs file access). A runtime named in
+#    TS_CHECK_RUNTIMES (for example "deno bun", as CI sets it) is required;
+#    any other is checked only when it is on PATH.
 #
 # Prints the packed tarball path on success when TS_CHECK_KEEP=<dir> names a
 # directory to copy it into.
@@ -156,14 +159,62 @@ const out = new TextDecoder().decode(c.canonicalize(text, l));
 console.log(out + " " + c.digest(text, l) + " " + new TextDecoder().decode(c.sortCanonicalSet("[3,1,2]", l)));
 JS
 want="$(cd "${work}/consumer" && node smoke.mjs)"
+# Every corpus case as an ES module: inputs as hex (or the generator spec),
+# limits as overrides. runtime-corpus.mjs prints one result line per case.
+node -e '
+const fs = require("node:fs"), path = require("node:path");
+const dir = process.argv[1], out = process.argv[2];
+const index = JSON.parse(fs.readFileSync(path.join(dir, "cases.json"), "utf8"));
+const cases = index.cases.map((c) => ({
+  id: c.id,
+  hex: c.input ? fs.readFileSync(path.join(dir, c.input)).toString("hex") : null,
+  generate: c.generate ?? null,
+  limits: c.limits ?? {},
+}));
+fs.writeFileSync(out, "export default " + JSON.stringify(cases) + ";\n");
+' "${root}/conformance/canonical-json/v0" "${work}/consumer/cases.mjs"
+cat > "${work}/consumer/runtime-corpus.mjs" <<'JS'
+import * as c from "./node_modules/@3leaps/canonprims/dist/index.js";
+import cases from "./cases.mjs";
+const FIELDS = { max_bytes: "maxBytes", max_depth: "maxDepth", max_object_members: "maxObjectMembers", max_string_bytes: "maxStringBytes" };
+const fromHex = (h) => Uint8Array.from(h.match(/../g) ?? [], (b) => parseInt(b, 16));
+const lines = [];
+for (const k of cases) {
+  const o = {};
+  for (const [f, v] of Object.entries(k.limits)) o[FIELDS[f]] = v;
+  const l = c.limits(o);
+  const input = k.hex !== null ? fromHex(k.hex)
+    : new TextEncoder().encode(k.generate.prefix + k.generate.unit.repeat(k.generate.count) + k.generate.suffix);
+  try {
+    lines.push(`${k.id} ok ${c.digest(input, l)}`);
+  } catch (e) {
+    if (!(e instanceof c.Refusal)) throw e;
+    lines.push(`${k.id} ${e.code}`);
+  }
+}
+console.log(lines.join("\n"));
+JS
+want_corpus="$(cd "${work}/consumer" && node runtime-corpus.mjs)"
+[ "$(printf '%s\n' "${want_corpus}" | wc -l | tr -d ' ')" -gt 150 ] || { echo "ts-check: runtime corpus looks truncated" >&2; exit 1; }
+required=" ${TS_CHECK_RUNTIMES:-} "
+for runtime in ${TS_CHECK_RUNTIMES:-}; do
+  case "${runtime}" in deno|bun) ;; *) echo "ts-check: unknown runtime in TS_CHECK_RUNTIMES: ${runtime}" >&2; exit 2 ;; esac
+done
 for runtime in deno bun; do
-  command -v "${runtime}" >/dev/null 2>&1 || { echo "ts-check: ${runtime} not on PATH; skipped" >&2; continue; }
-  case "${runtime}" in
-    deno) got="$(cd "${work}/consumer" && deno run --quiet --no-config --no-lock smoke.mjs)" ;;
-    bun) got="$(cd "${work}/consumer" && bun smoke.mjs)" ;;
-  esac
-  [ "${got}" = "${want}" ] || { echo "ts-check: ${runtime} disagrees with Node: ${got}" >&2; exit 1; }
-  echo "ts-check: ${runtime} $("${runtime}" --version | head -1) agrees with Node" >&2
+  if ! command -v "${runtime}" >/dev/null 2>&1; then
+    case "${required}" in *" ${runtime} "*) echo "ts-check: ${runtime} is required (TS_CHECK_RUNTIMES) but not on PATH" >&2; exit 1 ;; esac
+    echo "ts-check: ${runtime} not on PATH; skipped" >&2
+    continue
+  fi
+  for script in smoke runtime-corpus; do
+    case "${runtime}" in
+      deno) got="$(cd "${work}/consumer" && deno run --quiet --no-config --no-lock --no-remote "${script}.mjs")" ;;
+      bun) got="$(cd "${work}/consumer" && bun "${script}.mjs")" ;;
+    esac
+    case "${script}" in smoke) expect="${want}" ;; *) expect="${want_corpus}" ;; esac
+    [ "${got}" = "${expect}" ] || { echo "ts-check: ${runtime} disagrees with Node on ${script}" >&2; exit 1; }
+  done
+  echo "ts-check: ${runtime} $("${runtime}" --version | head -1) agrees with Node (sample and $(printf '%s\n' "${want_corpus}" | wc -l | tr -d ' ') corpus cases)" >&2
 done
 if [ -n "${TS_CHECK_KEEP:-}" ]; then cp "${tarball}" "${TS_CHECK_KEEP}/"; fi
 echo "[ok] ts-check"

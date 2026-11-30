@@ -25,11 +25,11 @@ import {
   sortCanonicalSetBytes,
 } from "./compose.js";
 import { type RawLimits, canonicalizeBytes, checkBytes } from "./parse.js";
-import { CODES, type Code, Refusal } from "./refusal.js";
+import { CODES, type Code, Refusal, SET_CODES } from "./refusal.js";
 import { sha256Hex } from "./sha256.js";
 import { PACKAGE_VERSION } from "./version.js";
 
-export { CODES, Refusal, Vector };
+export { CODES, Refusal, SET_CODES, Vector };
 export type { Code };
 
 /**

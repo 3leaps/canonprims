@@ -7,6 +7,29 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ## [Unreleased]
 
+- The Python package is a pure-Python implementation of `jcs/rfc8785`
+  (standard library only): one `py3-none-any` wheel built with `flit_core`
+  replaces the five compiled `cp310-abi3` wheels, so it installs on any
+  CPython 3.10 or later with no compiler. The parser is iterative (no
+  recursion; deep nesting is bounded only by `max_depth`), and every public
+  name and signature is unchanged
+- The TypeScript package is a native TypeScript implementation with no
+  dependencies and no WebAssembly: nothing is compiled at import, and it runs
+  wherever ES modules do (Node.js, Deno, Bun, browsers, strict-CSP pages and
+  edge runtimes). SHA-256 is computed synchronously in the package. Every
+  public export keeps its signature; a limit above `Number.MAX_SAFE_INTEGER`
+  now behaves as that maximum (it was 2^32 - 1, the WebAssembly address
+  range)
+- Python and TypeScript expose the composition helpers: `vector`,
+  `vector_of_canonical` / `vectorOfCanonical`, `canonicalize_ndjson` /
+  `canonicalizeNdjson`, `sort_canonical_set` / `sortCanonicalSet`,
+  `check_canonical_set` / `checkCanonicalSet` and `assemble_canonical_set` /
+  `assembleCanonicalSet`, with the two set-only refusal codes in a new
+  `SET_CODES`; `CODES` is unchanged
+- `make crosscheck` compares Rust, Go and Python byte for byte (corpus, generated
+  inputs and every helper); `make ts-check` compares TypeScript with the same
+  Rust outputs. `make deps-check` refuses any runtime dependency of the Python
+  or TypeScript package
 - Release tooling: the workflow checkers (`scripts/release-workflow-pin.py`,
   `scripts/release-workflow-permissions.py`) read YAML through the `yamlprims`
   CLI (`yamlprims dump --plain`, YAML 1.2 Core Schema) instead of PyYAML,

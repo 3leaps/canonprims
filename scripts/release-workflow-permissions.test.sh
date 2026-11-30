@@ -64,7 +64,12 @@ refused 'extra.yml is not pinned' check
 rm "$repo/.github/actions/make-check/extra.yml"
 # The pin edited without the workflow fails.
 git -C "$repo" checkout -q -- .github
-sed_in_place '1s/^./0/' "$repo/config/release/release-workflow.sha256"
+# Flip the first digest's first hex digit (0 becomes 1, anything else 0), and
+# require the edit to have changed the file, so the control is never vacuous.
+pinfile="$repo/config/release/release-workflow.sha256"
+cp "$pinfile" "$scratch/pin.orig"
+awk 'NR == 1 { c = substr($0, 1, 1); $0 = (c == "0" ? "1" : "0") substr($0, 2) } { print }' "$scratch/pin.orig" >"$pinfile"
+if cmp -s "$scratch/pin.orig" "$pinfile"; then echo 'error: the pin edit did not change the pin' >&2; exit 1; fi
 refused 'differs from its reviewed digest' check
 git -C "$repo" checkout -q -- config
 # Both edited together, as one reviewed change, passes.

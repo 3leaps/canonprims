@@ -124,3 +124,9 @@ test("assembleCanonicalSet checks each element and the assembled size", () => {
   assert.equal(dec(e), "2");
   assert.throws(() => c.assembleCanonicalSet(null, L), TypeError);
 });
+
+test("CODES keeps the verb codes; SET_CODES holds the set-only codes", () => {
+  assert.equal(c.CODES.length, 10);
+  assert.deepEqual([...c.SET_CODES], ["not_an_array", "duplicate_set_element"]);
+  assert.ok(c.SET_CODES.every((code) => !c.CODES.includes(code)));
+});

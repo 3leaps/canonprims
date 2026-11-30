@@ -1,7 +1,7 @@
 ---
 id: "SecDR-0001"
 title: "The WebAssembly crate allows unsafe code only on its exported functions"
-status: "accepted"
+status: "superseded"
 date: "2026-10-28"
 relates-to:
   - "../../bindings/typescript/Cargo.toml"
@@ -10,6 +10,12 @@ relates-to:
 ---
 
 # SecDR-0001: The WebAssembly Crate Allows Unsafe Code Only on Its Exported Functions
+
+
+> **Superseded.** The TypeScript package is a native TypeScript
+> implementation with no WebAssembly module, so there is no exporting crate
+> and every crate forbids unsafe code. This record is kept for the releases
+> that shipped the WebAssembly module (0.1.2 to 0.1.5).
 
 ## Context
 

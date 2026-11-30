@@ -7,9 +7,9 @@
 #   make check       Everything CI runs on one host
 #   make precommit   fmt-check, lint
 #   make prepush     check
-#   make crosscheck  Rust and Go agreement only
-#   make python-check  Python binding: wheel, tests, corpus and Rust agreement
-#   make ts-check      TypeScript binding: wasm, package, tests, corpus and Rust agreement
+#   make crosscheck  Rust, Go, Python and TypeScript agreement only
+#   make python-check  Python implementation: wheel, tests, corpus and Rust agreement
+#   make ts-check      TypeScript implementation: package, tests, corpus and Rust agreement
 
 SHELL := bash
 .SHELLFLAGS := -eu -o pipefail -c
@@ -66,21 +66,15 @@ content-check: ## Refuse local paths, private keys, tokens and commit markers in
 
 fmt: ## Format Rust and Go
 	$(CARGO) fmt --all
-	$(CARGO) fmt --manifest-path $(PY_BINDING)/Cargo.toml
-	$(CARGO) fmt --manifest-path $(TS_BINDING)/Cargo.toml
 	gofmt -w canon
 
 fmt-check: ## Check formatting
 	$(CARGO) fmt --all -- --check
-	$(CARGO) fmt --manifest-path $(PY_BINDING)/Cargo.toml -- --check
-	$(CARGO) fmt --manifest-path $(TS_BINDING)/Cargo.toml -- --check
 	@out="$$(gofmt -l canon)"; if [ -n "$$out" ]; then echo "gofmt: $$out"; exit 1; fi
 	@echo "[ok] fmt-check"
 
 lint: ## clippy and go vet
 	$(CARGO) clippy --workspace --all-targets --all-features --locked -- -D warnings
-	CARGO_TARGET_DIR=$(CURDIR)/target/python $(CARGO) clippy --manifest-path $(PY_BINDING)/Cargo.toml --all-targets --locked -- -D warnings
-	CARGO_TARGET_DIR=$(CURDIR)/target/wasm $(CARGO) clippy --manifest-path $(TS_BINDING)/Cargo.toml --target wasm32-unknown-unknown --locked -- -D warnings
 	$(GOENV) $(GO) vet ./...
 	@echo "[ok] lint"
 
@@ -108,19 +102,17 @@ witness: ## Accept cases agree with independent witnesses
 witness-controls: ## The witness gate fails when it must
 	scripts/witness-controls.sh
 
-crosscheck: ## Rust and Go agree byte for byte
+crosscheck: ## Rust, Go, Python and TypeScript agree byte for byte
 	scripts/crosscheck.sh
 
-python-check: ## Python binding: build the wheel, run its tests and corpus, agree with Rust
-	CARGO_TARGET_DIR=$(CURDIR)/target/python PYTHON=$(PYTHON) scripts/python-check.sh
+python-check: ## Python implementation: build the wheel, run its tests and corpus, agree with Rust
+	PYTHON=$(PYTHON) scripts/python-check.sh
 
-ts-check: ## TypeScript binding: build the wasm package, run its tests and corpus, agree with Rust
+ts-check: ## TypeScript implementation: build the package, run its tests and corpus, agree with Rust
 	PYTHON=$(PYTHON) scripts/ts-check.sh
 
 deny: ## cargo-deny: licenses, bans, sources, advisories
 	$(CARGO) deny --locked check
-	$(CARGO) deny --manifest-path $(PY_BINDING)/Cargo.toml --locked check
-	$(CARGO) deny --manifest-path $(TS_BINDING)/Cargo.toml --locked check
 
 # The workflow checkers read YAML only through the yamlprims CLI named by
 # CANONPRIMS_YAMLPRIMS_BIN (absolute path; no PATH lookup, here or in CI and
@@ -141,11 +133,9 @@ doctor: ## Report host tool versions against the recommended minimums (DOCTOR_SC
 version: ## Print the version
 	@echo $(VERSION)
 
-version-check: ## VERSION matches Cargo.toml and both bindings
+version-check: ## VERSION matches Cargo.toml, pyproject.toml and package.json
 	@test "$(VERSION)" = "$$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)" || { echo "VERSION and Cargo.toml differ"; exit 1; }
-	@test "$(VERSION)" = "$$(sed -n 's/^version = "\(.*\)"/\1/p' $(PY_BINDING)/Cargo.toml | head -1)" || { echo "VERSION and $(PY_BINDING)/Cargo.toml differ"; exit 1; }
 	@test "$(VERSION)" = "$$(sed -n 's/^version = "\(.*\)"/\1/p' $(PY_BINDING)/pyproject.toml | head -1)" || { echo "VERSION and $(PY_BINDING)/pyproject.toml differ"; exit 1; }
-	@test "$(VERSION)" = "$$(sed -n 's/^version = "\(.*\)"/\1/p' $(TS_BINDING)/Cargo.toml | head -1)" || { echo "VERSION and $(TS_BINDING)/Cargo.toml differ"; exit 1; }
 	@test "$(VERSION)" = "$$($(PYTHON) -I -c 'import json,sys; print(json.load(open(sys.argv[1]))["version"])' $(TS_BINDING)/package.json)" || { echo "VERSION and $(TS_BINDING)/package.json differ"; exit 1; }
 	@echo "[ok] version-check"
 

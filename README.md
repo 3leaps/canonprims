@@ -33,11 +33,14 @@ checker (see Development).
 | --- | --- | --- |
 | Rust | `canonprims-core`, `canonprims-json` (crates.io) | shipped with v0.1.1 |
 | Go | `github.com/3leaps/canonprims` (package `canon`) | shipped with v0.1.1 |
-| TypeScript | `@3leaps/canonprims` (npm), from the Rust implementation (WebAssembly) | shipped with v0.1.2 |
-| Python | `canonprims` (PyPI), from the Rust implementation | shipped with v0.1.2 |
+| TypeScript | `@3leaps/canonprims` (npm), a native TypeScript implementation with no dependencies | shipped with v0.1.2 |
+| Python | `canonprims` (PyPI), a pure-Python implementation with no dependencies | shipped with v0.1.2 |
 
-The Python and TypeScript bindings pass the same corpus as Rust and Go; see
-`bindings/python/README.md` and `bindings/typescript/README.md`.
+The four implementations are independent and pass the same corpus; their
+outputs are compared byte for byte on generated input. Releases 0.1.2 to
+0.1.5 built the Python and TypeScript packages from the Rust
+implementation; see `bindings/python/README.md` and
+`bindings/typescript/README.md`.
 
 ## Status
 
@@ -140,8 +143,8 @@ make crosscheck   # Rust and Go agreement only
 make corpus       # regenerate the corpus from scripts/canonical-json-corpus.py
 make doctor       # host tool versions against the recommended minimums
 make pr-final     # before a PR: check plus the maintainer's public-surface scan
-make python-check # Python binding: build the wheel, run its tests and corpus, agree with Rust
-make ts-check     # TypeScript binding: build the wasm package, run its tests and corpus, agree with Rust
+make python-check # Python: build the wheel, run its tests and corpus, agree with Rust
+make ts-check     # TypeScript: build the package, run its tests and corpus, agree with Rust
 ```
 
 Requirements:
@@ -166,8 +169,7 @@ Requirements:
 - For `make python-check`: Python 3.10 or later with `venv` and `pip`;
   it installs the hash-pinned build backend in
   `config/python-build-requirements.txt` into a throwaway environment.
-- For `make ts-check`: the `wasm32-unknown-unknown` Rust target, Node.js 20
-  or later and npm; it installs the TypeScript compiler pinned in
+- For `make ts-check`: Node.js 20 or later and npm; it installs the TypeScript compiler pinned in
   `bindings/typescript/package-lock.json`.
 
 `.goneat/tools.yaml` declares a recommended minimum version for each host tool
