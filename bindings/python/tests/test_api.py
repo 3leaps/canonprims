@@ -333,12 +333,23 @@ class Api(unittest.TestCase):
                             if isinstance(data, str) and not raw.isascii():
                                 continue
                             self.assertEqual(public(data, head, lim), full(raw, head, lim), (raw[:20], m, head, type(data)))
+        # Strided (non-contiguous) views: same result as the scan of their bytes.
+        for raw in (b"1\n2\n33\n", b"1\r\n2\n", b"12\n" + b"9" * 50):
+            backing = bytearray(len(raw) * 2)
+            backing[::2] = raw
+            strided = memoryview(backing)[::2]
+            for m in range(0, 8):
+                for head in (None, 1, 2):
+                    lim = Limits(max_bytes=m)
+                    self.assertEqual(public(strided, head, lim), full(raw, head, lim), (raw, m, head))
         big = bytearray(b"0\n" + b"x" * (8 << 20))
         big_text = "0\n" + "x" * (8 << 20)
+        big_strided = memoryview(bytearray(b"0x\nx" + b"xx" * (8 << 20)))[::2]
         tracemalloc.start()
         try:
             self.assertEqual(canonprims.canonicalize_ndjson(big, Limits(max_bytes=2), 1), b"[0]")
             self.assertEqual(canonprims.canonicalize_ndjson(big_text, Limits(max_bytes=2), 1), b"[0]")
+            self.assertEqual(canonprims.canonicalize_ndjson(big_strided, Limits(max_bytes=2), 1), b"[0]")
             _, peak = tracemalloc.get_traced_memory()
         finally:
             tracemalloc.stop()

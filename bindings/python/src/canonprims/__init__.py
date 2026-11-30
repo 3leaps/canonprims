@@ -213,7 +213,11 @@ def _prefix(data: Input, n: int) -> bytes:
         if view.c_contiguous:
             with view.cast("B") as flat:
                 return flat[:n].tobytes()
-        return view.tobytes()[:n]
+        # Strided: copy only the leading rows (along the first dimension)
+        # that cover the first n bytes in C order.
+        row = view.nbytes // view.shape[0]
+        with view[: -(-n // row)] as lead:
+            return lead.tobytes()[:n]
 
 
 def _limits(limits: Limits) -> tuple[int, int, int, int]:

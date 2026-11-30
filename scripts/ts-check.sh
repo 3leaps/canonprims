@@ -195,7 +195,12 @@ for (const k of cases) {
 console.log(lines.join("\n"));
 JS
 want_corpus="$(cd "${work}/consumer" && node runtime-corpus.mjs)"
-[ "$(printf '%s\n' "${want_corpus}" | wc -l | tr -d ' ')" -gt 150 ] || { echo "ts-check: runtime corpus looks truncated" >&2; exit 1; }
+# Every case of cases.json, in order (ids read by Python, independently of
+# the generated module the runtimes share).
+want_ids="$("${python}" -I -c 'import json, sys
+for c in json.load(open(sys.argv[1], encoding="utf-8"))["cases"]:
+    print(c["id"])' "${root}/conformance/canonical-json/v0/cases.json")"
+[ "$(printf '%s\n' "${want_corpus}" | cut -d" " -f1)" = "${want_ids}" ] || { echo "ts-check: the runtime corpus does not cover every case in order" >&2; exit 1; }
 required=" ${TS_CHECK_RUNTIMES:-} "
 for runtime in ${TS_CHECK_RUNTIMES:-}; do
   case "${runtime}" in deno|bun) ;; *) echo "ts-check: unknown runtime in TS_CHECK_RUNTIMES: ${runtime}" >&2; exit 2 ;; esac

@@ -99,8 +99,45 @@ import { corpusLines } from "./corpus-lines.mjs";
 console.log(corpusLines(canonprims, cases).join("\n"));
 JS
 (cd "${consumer}" && node node-lines.mjs) > "${work}/node.lines"
-count="$(wc -l < "${work}/node.lines" | tr -d ' ')"
-[ "${count}" -gt 150 ] || { echo "ts-runtime-gate: Node produced only ${count} corpus lines" >&2; exit 1; }
+# The reference must cover every case, in order: the expected ids come from
+# cases.json directly (Python), not from the generated module every runtime
+# shares, so a case dropped by the generator fails here.
+python3 -I -c 'import json, sys
+for c in json.load(open(sys.argv[1], encoding="utf-8"))["cases"]:
+    print(c["id"])' "${root}/conformance/canonical-json/v0/cases.json" > "${work}/expected.ids"
+cut -d" " -f1 "${work}/node.lines" > "${work}/node.ids"
+cmp -s "${work}/expected.ids" "${work}/node.ids" || {
+  echo "ts-runtime-gate: the corpus lines do not cover every case of cases.json in order" >&2
+  exit 1
+}
+count="$(wc -l < "${work}/expected.ids" | tr -d ' ')"
+# The checker itself: a synthetic valid report for each page passes, and the
+# same report with one more violation of a probed kind (the package trying
+# the same thing and catching the error) fails. Runs with or without a browser.
+node -e '
+const fs = require("node:fs");
+const lines = fs.readFileSync(process.argv[1], "utf8").trimEnd().split("\n");
+const v = (uri) => ({ effectiveDirective: "script-src", violatedDirective: "script-src", blockedURI: uri, disposition: "enforce" });
+const base = (kind) => ({ trivial: "ran", load: "ok", lines, eval: { ok: false, error: "EvalError" },
+  wasm: kind === "strict" ? { ok: false, error: "CompileError" } : { ok: true },
+  violations: kind === "strict" ? [v("eval"), v("wasm-eval")] : [v("eval")] });
+const out = process.argv[2];
+fs.writeFileSync(`${out}/strict.ok.json`, JSON.stringify(base("strict")));
+fs.writeFileSync(`${out}/wasm.ok.json`, JSON.stringify(base("wasm")));
+const s1 = base("strict"); s1.violations.push(v("eval")); fs.writeFileSync(`${out}/strict.extra-eval.json`, JSON.stringify(s1));
+const s2 = base("strict"); s2.violations.push(v("wasm-eval")); fs.writeFileSync(`${out}/strict.extra-wasm.json`, JSON.stringify(s2));
+const w1 = base("wasm"); w1.violations.push(v("eval")); fs.writeFileSync(`${out}/wasm.extra-eval.json`, JSON.stringify(w1));
+' "${work}/node.lines" "${work}"
+for ok in strict wasm; do
+  node "${assets}/check.mjs" "${ok}" "${work}/${ok}.ok.json" "${work}/node.lines" 2>/dev/null ||
+    { echo "ts-runtime-gate: the checker refuses a valid ${ok} report" >&2; exit 1; }
+done
+for bad in strict.extra-eval strict.extra-wasm wasm.extra-eval; do
+  if node "${assets}/check.mjs" "${bad%%.*}" "${work}/${bad}.json" "${work}/node.lines" 2>/dev/null; then
+    echo "ts-runtime-gate: the checker accepts a report with an extra violation (${bad})" >&2
+    exit 1
+  fi
+done
 
 # The files every runtime loads: the package's built modules under
 # canonprims/, the corpus, the shared helpers and the controls.

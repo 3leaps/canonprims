@@ -29,12 +29,14 @@ if (kind === "strict" || kind === "wasm") {
   // Code from a string is refused on both pages, by script-src.
   if (report.eval == null) fail("eval probe did not run");
   else if (report.eval.ok !== false) fail("eval probe was not refused");
-  if (by("eval").length === 0) fail("eval probe: no script-src violation for 'eval'");
+  // Exactly one violation per probe: a second one means something else (the
+  // package) tried the same thing and caught the error.
+  if (by("eval").length !== 1) fail(`eval probe: want exactly one script-src violation for 'eval', got ${by("eval").length}`);
   if (kind === "strict") {
     // Compiling WebAssembly is refused, by script-src, as a CSP violation.
     if (report.wasm == null) fail("wasm probe did not run");
     else if (report.wasm.ok !== false) fail("wasm probe compiled under script-src 'self'");
-    if (by("wasm-eval").length === 0) fail("wasm probe: no script-src violation for 'wasm-eval'");
+    if (by("wasm-eval").length !== 1) fail(`wasm probe: want exactly one script-src violation for 'wasm-eval', got ${by("wasm-eval").length}`);
   } else {
     // Positive control: 'wasm-unsafe-eval' allows it.
     if (report.wasm?.ok !== true) fail(`wasm positive control failed under 'wasm-unsafe-eval': ${report.wasm?.error}`);
