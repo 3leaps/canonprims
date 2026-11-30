@@ -136,6 +136,107 @@ class Api(unittest.TestCase):
         self.assertEqual((info.scheme, info.spec, info.corpus), ("jcs/rfc8785", "RFC 8785", "canonical-json/v0"))
         self.assertTrue(info.corpus_digest.startswith("sha256:"))
 
+    def test_utf16_member_order(self):
+        # RFC 8785 3.2.3: UTF-16 code units, not code points. U+10000 is the
+        # surrogate pair D800 DC00, which sorts before U+E000.
+        out = canonprims.canonicalize(rb'{"\ue000":1,"\ud800\udc00":2,"a":3}', L)
+        self.assertEqual(out, '{"a":3,"\U00010000":2,"\ue000":1}'.encode("utf-8"))
+        # Raw UTF-8 member names sort the same way; a prefix sorts first.
+        raw = '{"\ue000":1,"\U00010000":2,"ab":3,"a":4}'.encode("utf-8")
+        self.assertEqual(canonprims.canonicalize(raw, L), '{"a":4,"ab":3,"\U00010000":2,"\ue000":1}'.encode("utf-8"))
+
+    def test_byte_order_mark_is_refused(self):
+        for data in (b"\xef\xbb\xbf1", b"\xef\xbb\xbf{}"):
+            with self.assertRaises(Refusal) as cm:
+                canonprims.canonicalize(data, L)
+            self.assertEqual((cm.exception.code, cm.exception.offset), ("invalid_json", 0))
+
+    def test_numbers(self):
+        cases = {
+            b"1e21": b"1e+21",
+            b"1e20": b"100000000000000000000",
+            b"0.000001": b"0.000001",
+            b"1e-7": b"1e-7",
+            b"-0": b"0",
+            b"-0.0e-0": b"0",
+            b"5e-324": b"5e-324",
+            b"1.7976931348623157e308": b"1.7976931348623157e+308",
+            b"0.30000000000000004": b"0.30000000000000004",
+            b"9007199254740993.0": b"9007199254740992",
+            b"18446744073709551616": b"18446744073709552000",
+            b"18446744073709552000": b"18446744073709552000",
+            b"1E+2": b"100",
+            b"123e-20": b"1.23e-18",
+        }
+        for data, want in cases.items():
+            with self.subTest(data=data):
+                self.assertEqual(canonprims.canonicalize(data, L), want)
+        refused = {
+            b"9007199254740993": "integer_outside_binary64",
+            b"18446744073709551615": "integer_outside_binary64",
+            b"1" * 310: "integer_outside_binary64",
+            b"1" + b"0" * 309: "integer_outside_binary64",
+            b"1e400": "non_finite_number",
+            b"-1e400": "non_finite_number",
+            b"1e999.": "non_finite_number",  # classified before the trailing byte
+            # A grammar failure inside the token wins over classification.
+            b"9007199254740993.": "invalid_json",
+            b"9007199254740993e": "invalid_json",
+            b"9007199254740993e+": "invalid_json",
+            b"9007199254740993.e1": "invalid_json",
+            b"01": "invalid_json",
+            b"1.": "invalid_json",
+            b"1.e5": "invalid_json",
+            b"1e": "invalid_json",
+            b"1e+": "invalid_json",
+            b"-": "invalid_json",
+            b".5": "invalid_json",
+            b"\xef\xbc\x91": "invalid_json",  # a fullwidth digit is not a digit
+        }
+        for data, code in refused.items():
+            with self.subTest(data=data[:20]):
+                self.assertEqual(self.outcome(data, L), code)
+        # 2**1000 written out in full is exact, so it is admitted.
+        big = str(2**1000).encode()
+        self.assertEqual(self.outcome(big, L), canonprims.canonicalize(b"1.0715086071862673e301", L))
+
+    def test_string_limit_and_noncharacter_order(self):
+        # A noncharacter is refused before it is appended, the limit after.
+        three = Limits(max_string_bytes=3)
+        self.assertEqual(self.outcome('"abc\ufdd0"'.encode(), three), "noncharacter")
+        self.assertEqual(self.outcome('"abcd\ufdd0"'.encode(), three), "too_large")
+        self.assertEqual(self.outcome(b'"abc\\ufdd0"', three), "noncharacter")
+        self.assertEqual(self.outcome(b'"abcd\\ufdd0"', three), "too_large")
+        self.assertEqual(self.outcome('"\u00e9\u00e9"'.encode(), three), "too_large")
+        self.assertEqual(self.outcome('"\u00e9a"'.encode(), three), '"\u00e9a"'.encode())
+        for cp in (0xFDD0, 0xFDEF, 0xFFFE, 0xFFFF, 0x1FFFE, 0x10FFFF):
+            with self.subTest(cp=hex(cp)):
+                self.assertEqual(self.outcome(('"' + chr(cp) + '"').encode(), L), "noncharacter")
+
+    def test_deep_nesting_does_not_use_the_call_stack(self):
+        depth = 100_000
+        deep = b"[" * depth + b"]" * depth
+        self.assertEqual(canonprims.canonicalize(deep, Limits(max_depth=depth)), deep)
+        self.assertEqual(self.outcome(deep, Limits(max_depth=depth - 1)), "too_deep")
+        objects = b'{"a":' * depth + b"1" + b"}" * depth
+        self.assertEqual(canonprims.canonicalize(objects, Limits(max_depth=depth)), objects)
+
+    def test_large_inputs_are_fast(self):
+        # Sanity bounds, far above the expected time, against a per-byte
+        # Python loop sneaking back in.
+        import time
+
+        text = b'"' + b"abcdefg\\\\" * (1_600_000) + b'"'
+        numbers = b"[" + b",".join(b"%d.5e3" % i for i in range(400_000)) + b"]"
+        for data in (text, numbers):
+            start = time.perf_counter()
+            canonprims.canonicalize(data, L)
+            self.assertLess(time.perf_counter() - start, 20.0)
+
+    def test_set_codes(self):
+        self.assertEqual(canonprims.SET_CODES, ("not_an_array", "duplicate_set_element"))
+        self.assertFalse(set(canonprims.SET_CODES) & set(canonprims.CODES))
+
     def test_internal_exception_does_not_escape(self):
         try:
             canonprims.canonicalize(b"[", L)
