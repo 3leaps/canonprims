@@ -302,5 +302,48 @@ class Api(unittest.TestCase):
         self.assertEqual(caught.exception.code, "invalid_json")
 
 
+    def test_ndjson_reads_only_a_bounded_prefix(self):
+        # Equivalence: with any tail after max_bytes + 1, the public API gives
+        # exactly what the full-input scan gives (same lines or same refusal),
+        # and the tail is never copied or encoded.
+        from canonprims import _compose
+        from canonprims._jcs import Stop
+
+        def full(raw, head, lim):
+            try:
+                return ("ok", _compose.join(_compose.ndjson_elements(raw, head, lim._args())))
+            except Stop as stop:
+                return (stop.code, None)
+
+        def public(data, head, lim):
+            try:
+                return ("ok", canonprims.canonicalize_ndjson(data, lim, head))
+            except Refusal as r:
+                return (r.code, None)
+
+        cores = [b"", b"1\n", b"1\n2\n", b"12\n3\n", b"[1]\n", b"1\r\n", b" \n1\n", b"1", b"\n", b"1\n22\n333\n"]
+        tails = [b"", b"x", b"4\n", b"\n" * 3, b"9" * 5000]
+        for core in cores:
+            for tail in tails:
+                raw = core + tail
+                for m in range(0, 12):
+                    lim = Limits(max_bytes=m)
+                    for head in (None, 1, 2, 3):
+                        for data in (raw, bytearray(raw), memoryview(raw), raw.decode("latin-1")):
+                            if isinstance(data, str) and not raw.isascii():
+                                continue
+                            self.assertEqual(public(data, head, lim), full(raw, head, lim), (raw[:20], m, head, type(data)))
+        big = bytearray(b"0\n" + b"x" * (8 << 20))
+        big_text = "0\n" + "x" * (8 << 20)
+        tracemalloc.start()
+        try:
+            self.assertEqual(canonprims.canonicalize_ndjson(big, Limits(max_bytes=2), 1), b"[0]")
+            self.assertEqual(canonprims.canonicalize_ndjson(big_text, Limits(max_bytes=2), 1), b"[0]")
+            _, peak = tracemalloc.get_traced_memory()
+        finally:
+            tracemalloc.stop()
+        self.assertLess(peak, 1 << 20)
+
+
 if __name__ == "__main__":
     unittest.main()

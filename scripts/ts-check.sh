@@ -216,37 +216,74 @@ for runtime in deno bun; do
   done
   echo "ts-check: ${runtime} $("${runtime}" --version | head -1) agrees with Node (sample and $(printf '%s\n' "${want_corpus}" | wc -l | tr -d ' ') corpus cases)" >&2
 done
-# The package needs no code generation and no WebAssembly, enforced by
-# behaviour rather than spelling: the corpus runs again with code generation
-# from strings disabled and WebAssembly replaced by a throwing getter, so any
-# use (eval, Function, globalThis["Web" + "Assembly"]) fails. Two negative
-# controls prove the guard: copies of the library that reach for each by a
-# computed name must fail under it.
-cat > "${work}/consumer/no-wasm.mjs" <<'JS'
-Object.defineProperty(globalThis, "WebAssembly", {
-  get() {
-    throw new Error("canonprims runtime guard: WebAssembly is not allowed");
-  },
-  configurable: false,
-});
+# The package needs no code generation, no WebAssembly and nothing outside
+# itself, enforced by behaviour rather than spelling. The corpus runs again
+# under a guard: code generation from strings is disabled; WebAssembly and
+# process are throwing getters (so no process.getBuiltinModule, and no fresh
+# realm through node:vm); and a module resolve hook lets code loaded from the
+# package, or from a data: or blob: module, import only files inside the
+# package (no node: builtins, workers or data: modules). Negative controls
+# prove the guard: copies of the library that try each escape must fail under
+# it.
+pkgdir="${work}/consumer/node_modules/@3leaps/canonprims"
+cat > "${work}/consumer/guard-hooks.mjs" <<'JS'
+import { pathToFileURL } from "node:url";
+const pkg = pathToFileURL(process.env.CANONPRIMS_GUARD_PKG_DIR + "/").href;
+const inside = (url) => url.startsWith(pkg);
+export async function resolve(specifier, context, next) {
+  const parent = context.parentURL ?? "";
+  const confined = inside(parent) || parent.startsWith("data:") || parent.startsWith("blob:");
+  const result = await next(specifier, context);
+  if (confined && !inside(result.url)) {
+    throw new Error(`canonprims runtime guard: ${parent} may not import ${result.url}`);
+  }
+  return result;
+}
 JS
-guarded() { (cd "${work}/consumer" && node --disallow-code-generation-from-strings --import ./no-wasm.mjs "$@"); }
-got="$(guarded runtime-corpus.mjs)" || { echo "ts-check: the package failed under the no-eval/no-WebAssembly guard" >&2; exit 1; }
+cat > "${work}/consumer/no-wasm.mjs" <<'JS'
+import { register } from "node:module";
+register("./guard-hooks.mjs", import.meta.url);
+for (const name of ["WebAssembly", "process"]) {
+  Object.defineProperty(globalThis, name, {
+    get() {
+      throw new Error(`canonprims runtime guard: ${name} is not allowed`);
+    },
+    configurable: false,
+  });
+}
+JS
+guarded() {
+  (cd "${work}/consumer" && CANONPRIMS_GUARD_PKG_DIR="$(cd "${pkgdir}" && pwd -P)" \
+    node --disallow-code-generation-from-strings --import ./no-wasm.mjs "$@")
+}
+got="$(guarded runtime-corpus.mjs)" || { echo "ts-check: the package failed under the runtime guard" >&2; exit 1; }
 [ "${got}" = "${want_corpus}" ] || { echo "ts-check: the package disagrees with Node under the runtime guard" >&2; exit 1; }
-pkgdist="${work}/consumer/node_modules/@3leaps/canonprims/dist"
+pkgdist="${pkgdir}/dist"
 cp "${pkgdist}/index.js" "${work}/index.js.orig"
+controls=0
 for payload in \
   'const __w = globalThis["Web" + "Assembly"]; new __w.Module(new Uint8Array([0, 97, 115, 109, 1, 0, 0, 0]));' \
-  'const __f = globalThis["Func" + "tion"]; __f("return 1")();'; do
+  'const __f = globalThis["Func" + "tion"]; __f("return 1")();' \
+  'const __r = globalThis["pro" + "cess"].getBuiltinModule("v" + "m").runInNewContext("globalThis"); new __r["Web" + "Assembly"].Module(new Uint8Array([0, 97, 115, 109, 1, 0, 0, 0]));' \
+  'const __vm = await import("no" + "de:v" + "m"); __vm.runInNewContext("1 + 1");' \
+  'const __wt = await import("no" + "de:worker_threads"); new __wt.Worker("1", { eval: true });' \
+  'await import("data:text/javascript," + encodeURIComponent("import vm from \"node:vm\"; vm.runInNewContext(\"1\");"));' \
+  'await import("data:text/javascript," + encodeURIComponent("export default 1;"));'; do
   { printf '%s\n' "${payload}"; cat "${work}/index.js.orig"; } > "${pkgdist}/index.js"
+  # The payload itself works without the guard, so only the guard can stop it.
+  (cd "${work}/consumer" && node runtime-corpus.mjs >/dev/null 2>&1) || {
+    echo "ts-check: a guard control fails even without the guard: ${payload}" >&2
+    exit 1
+  }
   if guarded runtime-corpus.mjs >/dev/null 2>&1; then
     echo "ts-check: the runtime guard did not stop: ${payload}" >&2
     exit 1
   fi
+  controls=$((controls + 1))
 done
 cp "${work}/index.js.orig" "${pkgdist}/index.js"
 guarded runtime-corpus.mjs >/dev/null || { echo "ts-check: the restored package fails under the runtime guard" >&2; exit 1; }
-echo "ts-check: no eval, no WebAssembly (runtime guard and 2 negative controls)" >&2
+echo "ts-check: no eval, WebAssembly, builtins, workers or data: modules (runtime guard and ${controls} negative controls)" >&2
 # A long number token is decoded without per-byte string building: 8 MiB of
 # "0e000..." canonicalizes to 0 in a 64 MiB heap.
 cat > "${work}/consumer/long-token.mjs" <<'JS'

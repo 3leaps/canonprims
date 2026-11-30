@@ -177,3 +177,36 @@ test("oversized input is refused before it is encoded", () => {
   // A string over the cap is too_large even with an unpaired surrogate (no TypeError first).
   assert.equal(refusal(() => c.canonicalize("\ud800".repeat(10), limits({ maxBytes: 9 })))[0], "too_large");
 });
+
+test("NDJSON reads only a bounded prefix, with the full-scan result", async () => {
+  // Reference: the internal full-input scan (what every implementation does).
+  const internal = await import(new URL("../node_modules/@3leaps/canonprims/dist/compose.js", import.meta.url));
+  const enc = new TextEncoder();
+  const outcome = (f) => {
+    try {
+      return ["ok", new TextDecoder().decode(f())];
+    } catch (e) {
+      if (e instanceof Refusal) return [e.code, null];
+      throw e;
+    }
+  };
+  const cores = ["", "1\n", "1\n2\n", "12\n3\n", "[1]\n", "1\r\n", " \n1\n", "1", "\n", "1\n22\n333\n", "\u00e9\n", "\ud83d\ude00\n"];
+  const tails = ["", "x", "4\n", "\n\n\n", "9".repeat(5000), "\ud83d\ude00".repeat(3)];
+  for (const core of cores) {
+    for (const tail of tails) {
+      const text = core + tail;
+      const raw = enc.encode(text);
+      for (let m = 0; m < 12; m++) {
+        const lim = limits({ maxBytes: m });
+        const rawLim = { maxBytes: m, maxDepth: lim.maxDepth, maxObjectMembers: lim.maxObjectMembers, maxStringBytes: lim.maxStringBytes };
+        for (const head of [undefined, 1, 2, 3]) {
+          const want = outcome(() => internal.join(internal.ndjsonElementsBytes(raw, head, rawLim)));
+          assert.deepEqual(outcome(() => c.canonicalizeNdjson(raw, lim, head)), want, `${JSON.stringify(text.slice(0, 12))} m=${m} head=${head}`);
+          assert.deepEqual(outcome(() => c.canonicalizeNdjson(text, lim, head)), want, `string ${JSON.stringify(text.slice(0, 12))} m=${m} head=${head}`);
+        }
+      }
+    }
+  }
+  // The tail is not encoded: an unpaired surrogate after the prefix is never seen.
+  assert.equal(new TextDecoder().decode(c.canonicalizeNdjson("0\n" + "x".repeat(10) + "\ud800", limits({ maxBytes: 2 }), 1)), "[0]");
+});

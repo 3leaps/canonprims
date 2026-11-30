@@ -192,6 +192,30 @@ def _bytes(data: Input, cap: Optional[int] = None) -> bytes:
         return view.tobytes()
 
 
+def _prefix(data: Input, n: int) -> bytes:
+    """At most the first ``n`` bytes of the input, converting no more than
+    that: an NDJSON reader never looks past ``max_bytes + 1`` bytes (a line
+    that ends beyond ``max_bytes`` is ``too_large`` whatever follows), so the
+    tail of a longer input is neither copied nor encoded."""
+    if isinstance(data, str):
+        # Each code point is at least one UTF-8 byte: the first n code points
+        # cover the first n bytes.
+        return data[:n].encode("utf-8")[:n]
+    if type(data) is bytes:
+        return data if len(data) <= n else data[:n]
+    try:
+        view = memoryview(data)
+    except TypeError:
+        raise TypeError(f"input must be bytes-like or str, not {type(data).__name__}") from None
+    with view:
+        if view.nbytes <= n:
+            return view.tobytes()
+        if view.c_contiguous:
+            with view.cast("B") as flat:
+                return flat[:n].tobytes()
+        return view.tobytes()[:n]
+
+
 def _limits(limits: Limits) -> tuple[int, int, int, int]:
     if not isinstance(limits, Limits):
         raise TypeError(f"limits must be canonprims.Limits, not {type(limits).__name__}")
@@ -288,7 +312,7 @@ def ndjson_elements(data: Input, limits: Limits, head: Optional[int] = None) -> 
     input.
     """
     args = _limits(limits)
-    raw = _bytes(data)
+    raw = _prefix(data, args[0] + 1)
     n = _head(head)
     try:
         return _compose.ndjson_elements(raw, n, args)

@@ -126,6 +126,24 @@ function bytes(data: Input, cap?: number): Uint8Array {
   throw new TypeError("canonprims: input must be an ArrayBufferView or a string");
 }
 
+// At most the first `n` bytes of the input, converting no more than that: an
+// NDJSON reader never looks past maxBytes + 1 bytes (a line that ends beyond
+// maxBytes is too_large whatever follows), so the tail of a longer input is
+// neither scanned nor encoded. A string is cut after n UTF-16 code units
+// (each is at least one UTF-8 byte), never between the two halves of a pair.
+function prefix(data: Input, n: number): Uint8Array {
+  if (typeof data === "string") {
+    let end = Math.min(data.length, n);
+    if (end < data.length) {
+      const last = data.charCodeAt(end - 1);
+      if (end > 0 && last >= 0xd800 && last <= 0xdbff) end++;
+    }
+    return bytes(data.slice(0, end)).subarray(0, n);
+  }
+  const b = bytes(data);
+  return b.length <= n ? b : b.subarray(0, n);
+}
+
 /** The RFC 8785 canonical form of a strict I-JSON text. */
 export function canonicalize(data: Input, limits: Limits): Uint8Array {
   const l = raw(limits);
@@ -187,7 +205,7 @@ function headOf(head: number | undefined): number | undefined {
 export function ndjsonElements(data: Input, limits: Limits, head?: number): Uint8Array[] {
   const l = raw(limits);
   const h = headOf(head);
-  return ndjsonElementsBytes(bytes(data), h, l);
+  return ndjsonElementsBytes(prefix(data, l.maxBytes + 1), h, l);
 }
 
 /** A strict NDJSON prefix (see {@link ndjsonElements}) as one canonical array. */
