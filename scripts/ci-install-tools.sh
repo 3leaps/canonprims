@@ -46,8 +46,8 @@ mkdir -p "${dest}"
 # as a remote host specification.
 cd "${dest}"
 
-name="goneat_v0.6.1_${goneat}"
-fetch "${name}" "https://github.com/fulmenhq/goneat/releases/download/v0.6.1/${name}"
+name="goneat_v0.6.9_${goneat}"
+fetch "${name}" "https://github.com/fulmenhq/goneat/releases/download/v0.6.9/${name}"
 case "${name}" in
   *.zip) unzip -q -o "${name}" ;;
   *) tar -xzf "${name}" goneat ;;

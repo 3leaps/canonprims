@@ -2,19 +2,19 @@
 # checksums before pinning. Fetched only by scripts/ci-install-tools.sh and,
 # for rustup-init, scripts/build-wheel.sh.
 #
-# goneat v0.6.1        https://github.com/fulmenhq/goneat/releases/tag/v0.6.1
+# goneat v0.6.9        https://github.com/fulmenhq/goneat/releases/tag/v0.6.9
 # cargo-deny 0.20.2    https://github.com/EmbarkStudios/cargo-deny/releases/tag/0.20.2
 # actionlint 1.7.12    https://github.com/rhysd/actionlint/releases/tag/v1.7.12
-5bbc963134fa5925ed4250d07692777885d61d55ce3cad8d01d9336bb0c1e205  goneat_v0.6.1_linux_amd64.tar.gz
-b3f0a7400b2980781e38152771db64424e66f4b7a143d389e153adcc05bc825e  goneat_v0.6.1_linux_arm64.tar.gz
-db607726853776256de865b119366ba5056b9d1d7bb1e2fb56ca9eae9c6c9d6f  goneat_v0.6.1_darwin_arm64.tar.gz
-ad19452aa2875d7cafd539ad9031573cabb2f4fb5ed93b23a2bfc53884540c58  goneat_v0.6.1_windows_amd64.zip
+a7b5fa84130fdf39a110fc25d37429abe292a58426ed776aaaec38b0ac0fbe46  goneat_v0.6.9_linux_amd64.tar.gz
+c488d78088473f7f918ad98017d9b64085dfc46170ec34bfc41e6aa7b8baec85  goneat_v0.6.9_linux_arm64.tar.gz
+ab929c33c94c060e1f7a2e1d8a6b0ee6f6a88f81c83c9bb5834b05eb33985813  goneat_v0.6.9_darwin_arm64.tar.gz
+9b978ef4a57dd97689a068b6c26096d2f2ff834bce56296b43bf65cfbad8195e  goneat_v0.6.9_windows_amd64.zip
 9f12ed4c49936e09b48bf862b595cde2fe64fcbd9d74dfacac6131ca824c8d5f  cargo-deny-0.20.2-x86_64-unknown-linux-musl.tar.gz
 995c82be0defc7a025cae49a2aa2644ce8245c9a3318fc4103907c6a285e8c7d  cargo-deny-0.20.2-aarch64-unknown-linux-musl.tar.gz
 fe67d82a10d8597a3549364cb733a3f9cc1bfff9031b7ae46384a9f2a72090c3  cargo-deny-0.20.2-aarch64-apple-darwin.tar.gz
 975a22143262fd27476d19ee00c7af67978426e40e1dee94eed6bbade1cf87dc  cargo-deny-0.20.2-x86_64-pc-windows-msvc.tar.gz
 8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8  actionlint_1.7.12_linux_amd64.tar.gz
-# rustup-init 1.29.1   https://static.rust-lang.org/rustup/archive/1.29.1/ (published .sha256 per target)
+# rustup-init 1.29.3   https://static.rust-lang.org/rustup/archive/1.29.3/ (published .sha256 per target)
 #                      Installs the pinned Rust toolchain inside the manylinux wheel-build containers.
-dda7234360b7f578ca8b0ddcb80145646fa61a67c1720a5abc7051b35c9fcb71  rustup-init-1.29.1-x86_64-unknown-linux-gnu
-15f6e4ce9f583b929c996c91562bad6d4454f3281de858b02cdfdef615fac433  rustup-init-1.29.1-aarch64-unknown-linux-gnu
+b1c8cb14e30889e7e2999e6b69e62d9e9b9ffc0f4df8180564d306d9680e6c55  rustup-init-1.29.3-x86_64-unknown-linux-gnu
+9f608c142e0e38a78957d0661ba1dfaf0b6fb37184cfaa4b9a0aa57af6184282  rustup-init-1.29.3-aarch64-unknown-linux-gnu

@@ -37,8 +37,8 @@ concurrency:
 env:
   CARGO_TERM_COLOR: always
   RUST_TOOLCHAIN: 1.88.0
-  GO_VERSION: 1.26.10
-  NODE_VERSION: 22.23.4
+  GO_VERSION: 1.26.11
+  NODE_VERSION: 22.23.5
 
 jobs:
   check:
@@ -142,7 +142,7 @@ jobs:
           python-version: ${{ matrix.python }}
 
       - name: Install Rust
-        uses: dtolnay/rust-toolchain@6c977a6ca4077a0ceb28ffbe03f59d46e9ac8772 # reviewed 2026-08-04 commit
+        uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc # reviewed 2026-11-30 commit
         with:
           toolchain: ${{ env.RUST_TOOLCHAIN }}
 
@@ -180,7 +180,7 @@ jobs:
           python-version: ${{ matrix.python }}
 
       - name: Install Rust
-        uses: dtolnay/rust-toolchain@6c977a6ca4077a0ceb28ffbe03f59d46e9ac8772 # reviewed 2026-08-04 commit
+        uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc # reviewed 2026-11-30 commit
         with:
           toolchain: ${{ env.RUST_TOOLCHAIN }}
 
@@ -199,7 +199,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        node: ["20.20.2", "22.23.4"]
+        node: ["20.20.2", "22.23.5"]
     defaults:
       run:
         shell: bash
@@ -215,7 +215,7 @@ jobs:
           node-version: ${{ matrix.node }}
 
       - name: Install Rust
-        uses: dtolnay/rust-toolchain@6c977a6ca4077a0ceb28ffbe03f59d46e9ac8772 # reviewed 2026-08-04 commit
+        uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc # reviewed 2026-11-30 commit
         with:
           toolchain: ${{ env.RUST_TOOLCHAIN }}
           targets: wasm32-unknown-unknown
@@ -252,7 +252,7 @@ jobs:
           persist-credentials: false
 
       - name: Install Rust
-        uses: dtolnay/rust-toolchain@6c977a6ca4077a0ceb28ffbe03f59d46e9ac8772 # reviewed 2026-08-04 commit
+        uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc # reviewed 2026-11-30 commit
         with:
           toolchain: ${{ env.RUST_TOOLCHAIN }}
 
@@ -288,7 +288,7 @@ jobs:
           persist-credentials: false
 
       - name: Install Rust
-        uses: dtolnay/rust-toolchain@6c977a6ca4077a0ceb28ffbe03f59d46e9ac8772 # reviewed 2026-08-04 commit
+        uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc # reviewed 2026-11-30 commit
         with:
           toolchain: ${{ env.RUST_TOOLCHAIN }}
 
@@ -320,7 +320,7 @@ jobs:
           mkdir -p "$RUNNER_TEMP/wheel"
           docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp/home \
             -v "$PWD:/src" -v "$RUNNER_TEMP/wheel:/out" -w /src \
-            quay.io/pypa/manylinux2014_x86_64@sha256:d6b5342c73e51b8eacd114cb41733798b749494d0a749cef0bd76c99fb47d5c6 \
+            quay.io/pypa/manylinux2014_x86_64@sha256:8a79ff36ce155d8f242dc8013d73c5e8bbe937defb15de7d7afb342c1ab537f4 \
             bash -c 'mkdir -p "$HOME" && git config --global --add safe.directory /src && scripts/build-wheel.sh x86_64-unknown-linux-gnu /out'
 
   release-wheel-linux-arm64:
@@ -344,7 +344,7 @@ jobs:
           mkdir -p "$RUNNER_TEMP/wheel"
           docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp/home \
             -v "$PWD:/src" -v "$RUNNER_TEMP/wheel:/out" -w /src \
-            quay.io/pypa/manylinux2014_aarch64@sha256:d41ea3e9c9ad7a47e393673d0e8acba58fa411ceff58bc6b88bca38795ec938e \
+            quay.io/pypa/manylinux2014_aarch64@sha256:382236bfd11d86894d9792a6fa5286190b8dd3d075a7032284e123c288711e4f \
             bash -c 'mkdir -p "$HOME" && git config --global --add safe.directory /src && scripts/build-wheel.sh aarch64-unknown-linux-gnu /out'
 
   release-npm:
@@ -363,7 +363,7 @@ jobs:
           persist-credentials: false
 
       - name: Install Rust
-        uses: dtolnay/rust-toolchain@6c977a6ca4077a0ceb28ffbe03f59d46e9ac8772 # reviewed 2026-08-04 commit
+        uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc # reviewed 2026-11-30 commit
         with:
           toolchain: ${{ env.RUST_TOOLCHAIN }}
           targets: wasm32-unknown-unknown
@@ -410,7 +410,7 @@ jobs:
           persist-credentials: false
 
       - name: Install Rust
-        uses: dtolnay/rust-toolchain@6c977a6ca4077a0ceb28ffbe03f59d46e9ac8772 # reviewed 2026-08-04 commit
+        uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc # reviewed 2026-11-30 commit
         with:
           toolchain: ${{ env.RUST_TOOLCHAIN }}
 
@@ -457,7 +457,7 @@ jobs:
           persist-credentials: false
 
       - name: Install Go
-        uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
+        uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6.5.0
         with:
           go-version: ${{ env.GO_VERSION }}
           cache: false
