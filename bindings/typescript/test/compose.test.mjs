@@ -130,3 +130,50 @@ test("CODES keeps the verb codes; SET_CODES holds the set-only codes", () => {
   assert.deepEqual([...c.SET_CODES], ["not_an_array", "duplicate_set_element"]);
   assert.ok(c.SET_CODES.every((code) => !c.CODES.includes(code)));
 });
+
+test("assembleCanonicalSet is lazy, ordered and keeps what it checked", () => {
+  const pulled = [];
+  function* items(list) {
+    for (const x of list) {
+      pulled.push(x);
+      yield x;
+    }
+    throw new Error("iterable advanced past the refusal");
+  }
+  assert.equal(refusal(() => c.assembleCanonicalSet(items([new Uint8Array([0x5b]), "1"]), L))[0], "invalid_json");
+  assert.equal(pulled.length, 1);
+  // "[0]" fits in 3 bytes; the second element does not, and nothing after it
+  // is requested from an endless iterable.
+  let n = 0;
+  function* zeros() {
+    for (;;) {
+      n++;
+      yield "0";
+    }
+  }
+  assert.equal(refusal(() => c.assembleCanonicalSet(zeros(), limits({ maxBytes: 3 })))[0], "too_large");
+  assert.equal(n, 2);
+  // An earlier refusal wins over a later element that cannot be converted.
+  assert.equal(refusal(() => c.assembleCanonicalSet(["?", "\ud800"], L))[0], "invalid_json");
+  // A reused buffer: the bytes checked are the bytes kept.
+  function* reused() {
+    const b = new Uint8Array([0x5b]);
+    yield b;
+    b[0] = 0x31;
+    yield new Uint8Array([0x32]);
+  }
+  assert.equal(refusal(() => c.assembleCanonicalSet(reused(), L))[0], "invalid_json");
+  function* sameView() {
+    const b = new Uint8Array([0x31]);
+    yield b;
+    b[0] = 0x32;
+    yield b;
+  }
+  assert.equal(new TextDecoder().decode(c.assembleCanonicalSet(sameView(), L)), "[1,2]");
+});
+
+test("oversized input is refused before it is encoded", () => {
+  assert.deepEqual(refusal(() => c.canonicalize("0".repeat(10), limits({ maxBytes: 9 }))), ["too_large", 9]);
+  // A string over the cap is too_large even with an unpaired surrogate (no TypeError first).
+  assert.equal(refusal(() => c.canonicalize("\ud800".repeat(10), limits({ maxBytes: 9 })))[0], "too_large");
+});

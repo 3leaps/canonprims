@@ -562,6 +562,10 @@ class Parser {
 }
 
 function asciiString(b: Uint8Array, start: number, end: number): string {
+  // Short tokens: a direct loop. Long ones (a number token can be megabytes)
+  // are decoded in one call into a flat string; the bytes are validated
+  // ASCII, so UTF-8 decoding is exact.
+  if (end - start > 64) return utf8.decode(b.subarray(start, end));
   let s = "";
   for (let i = start; i < end; i++) s += String.fromCharCode(b[i]!);
   return s;

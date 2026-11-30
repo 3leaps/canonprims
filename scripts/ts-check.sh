@@ -216,5 +216,48 @@ for runtime in deno bun; do
   done
   echo "ts-check: ${runtime} $("${runtime}" --version | head -1) agrees with Node (sample and $(printf '%s\n' "${want_corpus}" | wc -l | tr -d ' ') corpus cases)" >&2
 done
+# The package needs no code generation and no WebAssembly, enforced by
+# behaviour rather than spelling: the corpus runs again with code generation
+# from strings disabled and WebAssembly replaced by a throwing getter, so any
+# use (eval, Function, globalThis["Web" + "Assembly"]) fails. Two negative
+# controls prove the guard: copies of the library that reach for each by a
+# computed name must fail under it.
+cat > "${work}/consumer/no-wasm.mjs" <<'JS'
+Object.defineProperty(globalThis, "WebAssembly", {
+  get() {
+    throw new Error("canonprims runtime guard: WebAssembly is not allowed");
+  },
+  configurable: false,
+});
+JS
+guarded() { (cd "${work}/consumer" && node --disallow-code-generation-from-strings --import ./no-wasm.mjs "$@"); }
+got="$(guarded runtime-corpus.mjs)" || { echo "ts-check: the package failed under the no-eval/no-WebAssembly guard" >&2; exit 1; }
+[ "${got}" = "${want_corpus}" ] || { echo "ts-check: the package disagrees with Node under the runtime guard" >&2; exit 1; }
+pkgdist="${work}/consumer/node_modules/@3leaps/canonprims/dist"
+cp "${pkgdist}/index.js" "${work}/index.js.orig"
+for payload in \
+  'const __w = globalThis["Web" + "Assembly"]; new __w.Module(new Uint8Array([0, 97, 115, 109, 1, 0, 0, 0]));' \
+  'const __f = globalThis["Func" + "tion"]; __f("return 1")();'; do
+  { printf '%s\n' "${payload}"; cat "${work}/index.js.orig"; } > "${pkgdist}/index.js"
+  if guarded runtime-corpus.mjs >/dev/null 2>&1; then
+    echo "ts-check: the runtime guard did not stop: ${payload}" >&2
+    exit 1
+  fi
+done
+cp "${work}/index.js.orig" "${pkgdist}/index.js"
+guarded runtime-corpus.mjs >/dev/null || { echo "ts-check: the restored package fails under the runtime guard" >&2; exit 1; }
+echo "ts-check: no eval, no WebAssembly (runtime guard and 2 negative controls)" >&2
+# A long number token is decoded without per-byte string building: 8 MiB of
+# "0e000..." canonicalizes to 0 in a 64 MiB heap.
+cat > "${work}/consumer/long-token.mjs" <<'JS'
+import * as c from "./node_modules/@3leaps/canonprims/dist/index.js";
+const n = 8 * 1024 * 1024;
+const b = new Uint8Array(n).fill(0x30);
+b[1] = 0x65;
+const out = new TextDecoder().decode(c.canonicalize(b, c.DEFAULT_LIMITS));
+if (out !== "0") throw new Error(`long token canonicalized to ${out.slice(0, 20)}`);
+JS
+(cd "${work}/consumer" && node --max-old-space-size=64 long-token.mjs) || { echo "ts-check: an 8 MiB number token does not fit a 64 MiB heap" >&2; exit 1; }
+echo "ts-check: 8 MiB number token in a 64 MiB heap" >&2
 if [ -n "${TS_CHECK_KEEP:-}" ]; then cp "${tarball}" "${TS_CHECK_KEEP}/"; fi
 echo "[ok] ts-check"

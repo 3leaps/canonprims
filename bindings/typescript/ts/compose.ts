@@ -187,7 +187,7 @@ export function checkCanonicalSetBytes(input: Uint8Array, l: RawLimits): void {
   if (at >= 0) throw new Refusal("not_canonical", at);
 }
 
-export function assembleCanonicalSetBytes(elements: readonly Uint8Array[], l: RawLimits): Uint8Array {
+export function assembleCanonicalSetBytes(elements: Iterable<Uint8Array>, l: RawLimits): Uint8Array {
   const elem = elementLimits(l);
   const maxBytes = l.maxBytes;
   let size = 2;
@@ -196,8 +196,11 @@ export function assembleCanonicalSetBytes(elements: readonly Uint8Array[], l: Ra
     const comma = parts.length > 0 ? 1 : 0;
     if (size > maxBytes || e.length > maxBytes - size - comma) throw new Refusal("too_large", maxBytes);
     size += comma + e.length;
-    checkBytes(e, elem);
-    parts.push(e.slice());
+    // Own a copy before checking it, so the bytes checked are the bytes
+    // kept even if the caller reuses or changes the yielded buffer.
+    const own = e.slice();
+    checkBytes(own, elem);
+    parts.push(own);
   }
   if (size > maxBytes) throw new Refusal("too_large", maxBytes);
   return sortSet(parts);

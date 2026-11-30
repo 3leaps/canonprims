@@ -109,26 +109,33 @@ function unpairedSurrogate(s: string): number {
 }
 
 /** The input's bytes. A view is read in place; nothing writes to it. */
-function bytes(data: Input): Uint8Array {
+// With `cap` (the call's maxBytes), an input longer than `cap` is refused as
+// too_large before it is encoded: a string by its length in UTF-16 code units
+// (its UTF-8 form is never shorter), a view by its byte length.
+function bytes(data: Input, cap?: number): Uint8Array {
   if (typeof data === "string") {
+    if (cap !== undefined && data.length > cap) throw new Refusal("too_large", cap);
     const at = unpairedSurrogate(data);
     if (at >= 0) throw new TypeError(`canonprims: string has an unpaired surrogate at index ${at}; it has no UTF-8 form`);
     return utf8.encode(data);
   }
-  if (ArrayBuffer.isView(data)) return new Uint8Array(data.buffer, data.byteOffset, data.byteLength);
+  if (ArrayBuffer.isView(data)) {
+    if (cap !== undefined && data.byteLength > cap) throw new Refusal("too_large", cap);
+    return new Uint8Array(data.buffer, data.byteOffset, data.byteLength);
+  }
   throw new TypeError("canonprims: input must be an ArrayBufferView or a string");
 }
 
 /** The RFC 8785 canonical form of a strict I-JSON text. */
 export function canonicalize(data: Input, limits: Limits): Uint8Array {
   const l = raw(limits);
-  return canonicalizeBytes(bytes(data), l);
+  return canonicalizeBytes(bytes(data, l.maxBytes), l);
 }
 
 /** Return if the input is already canonical; throw {@link Refusal} if not. */
 export function check(data: Input, limits: Limits): void {
   const l = raw(limits);
-  checkBytes(bytes(data), l);
+  checkBytes(bytes(data, l.maxBytes), l);
 }
 
 /** Hash the canonical form, written `<alg>:<lowercase hex>`. */
@@ -156,7 +163,7 @@ export function vector(data: Input, limits: Limits): Vector {
  */
 export function vectorOfCanonical(data: Input, limits: Limits): Vector {
   const l = raw(limits);
-  const b = bytes(data);
+  const b = bytes(data, l.maxBytes);
   checkBytes(b, l);
   return makeVector(b.slice());
 }
@@ -196,7 +203,7 @@ export function canonicalizeNdjson(data: Input, limits: Limits, head?: number): 
  */
 export function sortCanonicalSet(data: Input, limits: Limits): Uint8Array {
   const l = raw(limits);
-  return sortCanonicalSetBytes(bytes(data), l);
+  return sortCanonicalSetBytes(bytes(data, l.maxBytes), l);
 }
 
 /**
@@ -206,7 +213,7 @@ export function sortCanonicalSet(data: Input, limits: Limits): Uint8Array {
  */
 export function checkCanonicalSet(data: Input, limits: Limits): void {
   const l = raw(limits);
-  checkCanonicalSetBytes(bytes(data), l);
+  checkCanonicalSetBytes(bytes(data, l.maxBytes), l);
 }
 
 /**
@@ -221,7 +228,12 @@ export function assembleCanonicalSet(elements: Iterable<Input>, limits: Limits):
   if (elements === null || typeof elements !== "object" || typeof (elements as Iterable<Input>)[Symbol.iterator] !== "function") {
     throw new TypeError("canonprims: elements must be an iterable of inputs");
   }
-  const list: Uint8Array[] = [];
-  for (const e of elements) list.push(bytes(e));
-  return assembleCanonicalSetBytes(list, l);
+  // Lazily: each element is converted (bounded by maxBytes) only after the
+  // previous one has been checked, so an earlier refusal wins and an
+  // unbounded iterable is never drained.
+  const it = elements as Iterable<Input>;
+  function* converted(): Generator<Uint8Array> {
+    for (const e of it) yield bytes(e, l.maxBytes);
+  }
+  return assembleCanonicalSetBytes(converted(), l);
 }

@@ -7,23 +7,29 @@ two programs, in two languages, on two operating systems, hash it to the same
 digest. Its first scheme is the RFC 8785 JSON Canonicalization Scheme
 (`jcs/rfc8785`).
 
-There are two implementations:
+There are four implementations:
 
 - **Rust** crates (`canonprims-core`, `canonprims-json`) and the
   `canonprims` command.
 - **Go**, a pure-Go package (`github.com/3leaps/canonprims/canon`) in the
   root module, that uses only the standard library and needs no cgo.
+- **Python**, a pure-Python package (`canonprims` on PyPI) that uses only the
+  standard library.
+- **TypeScript**, a native TypeScript package (`@3leaps/canonprims` on npm)
+  with no dependencies and no WebAssembly.
 
-Both must pass the same conformance corpus (`conformance/canonical-json/v0`)
-and produce byte-identical results on generated input. CI fails if either
-one disagrees.
+All four must pass the same conformance corpus
+(`conformance/canonical-json/v0`) and produce byte-identical results on
+generated input. CI fails if any one disagrees.
 
-The two share a parser architecture (an explicit container stack, members
+The four share a parser architecture (an explicit container stack, members
 written in place and re-sorted only when out of order), so their agreement
 is weaker evidence against a shared parser-design error. The independent
 evidence comes from elsewhere: number serialization is implemented
 differently in each (ryu-based in Rust, `strconv` with an exact `math/big`
-integer check in Go), and the corpus expectations are hand-derived, with the
+integer check in Go, the language's own shortest round-trip digits in Python
+and TypeScript, placed by the ECMAScript rules), and the corpus expectations
+are hand-derived, with the
 file-based accept cases also checked against ECMAScript and a separate Python
 checker (see Development).
 
@@ -139,7 +145,7 @@ defects, are in [docs/spec/jcs-rfc8785.md](docs/spec/jcs-rfc8785.md).
 
 ```console
 make check        # everything CI runs: fmt, lint, tests, corpus, witnesses, crosscheck, deny
-make crosscheck   # Rust and Go agreement only
+make crosscheck   # Rust, Go and Python agreement only (ts-check covers TypeScript)
 make corpus       # regenerate the corpus from scripts/canonical-json-corpus.py
 make doctor       # host tool versions against the recommended minimums
 make pr-final     # before a PR: check plus the maintainer's public-surface scan

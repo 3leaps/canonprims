@@ -55,8 +55,13 @@ def operation(mode: str) -> Optional[Operation]:
         return None
     head = None
     if m.group("n") is not None:
-        head = int(m.group("n"))
-        if head < 1:
+        # As the Go driver (strconv.Atoi): a head outside the signed 64-bit
+        # range is a usage error. Bound the digits before converting.
+        digits = m.group("n").lstrip("0") or "0"
+        if len(digits) > 19:
+            return None
+        head = int(digits)
+        if head < 1 or head > 2**63 - 1:
             return None
     if m.group("name") == "ndjson":
         return lambda data, limits: canonprims.canonicalize_ndjson(data, limits, head)

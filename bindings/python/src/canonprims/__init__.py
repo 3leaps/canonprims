@@ -169,14 +169,26 @@ class Vector:
         ).encode("utf-8")
 
 
-def _bytes(data: Input) -> bytes:
+def _bytes(data: Input, cap: Optional[int] = None) -> bytes:
+    """The input's bytes. With ``cap`` (the call's ``max_bytes``), an input
+    longer than ``cap`` is refused as ``too_large`` before anything is copied
+    or encoded: a buffer by its byte length, a ``str`` by its length (its
+    UTF-8 form is never shorter). ``bytes`` is used as it is, not copied."""
     if isinstance(data, str):
+        if cap is not None and len(data) > cap:
+            raise Refusal("too_large", cap)
         return data.encode("utf-8")
+    if type(data) is bytes:
+        if cap is not None and len(data) > cap:
+            raise Refusal("too_large", cap)
+        return data
     try:
         view = memoryview(data)
     except TypeError:
         raise TypeError(f"input must be bytes-like or str, not {type(data).__name__}") from None
     with view:
+        if cap is not None and view.nbytes > cap:
+            raise Refusal("too_large", cap)
         return view.tobytes()
 
 
@@ -203,7 +215,7 @@ def _sha256(data: bytes) -> str:
 def canonicalize(data: Input, limits: Limits) -> bytes:
     """Return the RFC 8785 canonical form of a strict I-JSON text."""
     args = _limits(limits)
-    raw = _bytes(data)
+    raw = _bytes(data, args[0])
     try:
         return _jcs.canonicalize(raw, *args)
     except _Stop as s:
@@ -217,7 +229,7 @@ def check(data: Input, limits: Limits) -> None:
     refused with ``not_canonical`` at the first differing byte.
     """
     args = _limits(limits)
-    raw = _bytes(data)
+    raw = _bytes(data, args[0])
     try:
         _compose.check(raw, args)
     except _Stop as s:
@@ -231,9 +243,11 @@ def digest(data: Input, limits: Limits, alg: str = "sha256") -> str:
     :class:`Refusal`: it is about the call, not the input).
     """
     args = _limits(limits)
-    raw = _bytes(data)
+    if not isinstance(alg, str):
+        raise TypeError(f"alg must be a str, not {type(alg).__name__}")
     if alg != "sha256":
         raise ValueError(f"unknown_algorithm: {alg!r}")
+    raw = _bytes(data, args[0])
     try:
         return _sha256(_jcs.canonicalize(raw, *args))
     except _Stop as s:
@@ -255,7 +269,7 @@ def vector_of_canonical(data: Input, limits: Limits) -> Vector:
     """Wrap bytes that must already be canonical (refusals as :func:`check`,
     ``not_canonical`` included)."""
     args = _limits(limits)
-    raw = _bytes(data)
+    raw = _bytes(data, args[0])
     try:
         _compose.check(raw, args)
     except _Stop as s:
@@ -297,7 +311,7 @@ def sort_canonical_set(data: Input, limits: Limits) -> bytes:
     ``duplicate_set_element``.
     """
     args = _limits(limits)
-    raw = _bytes(data)
+    raw = _bytes(data, args[0])
     try:
         return _compose.sort_canonical_set(raw, args)
     except _Stop as s:
@@ -309,7 +323,7 @@ def check_canonical_set(data: Input, limits: Limits) -> None:
     raise the canonical-set refusal, or ``not_canonical`` at the first
     differing byte."""
     args = _limits(limits)
-    raw = _bytes(data)
+    raw = _bytes(data, args[0])
     try:
         _compose.check_canonical_set(raw, args)
     except _Stop as s:
@@ -324,7 +338,10 @@ def assemble_canonical_set(elements: Iterable[Input], limits: Limits) -> bytes:
     so far (brackets, elements and commas) must fit in ``max_bytes``.
     """
     args = _limits(limits)
-    parts = [_bytes(e) for e in elements]
+    # Lazily: each element is converted (bounded by max_bytes) only after the
+    # previous one has been checked, so an earlier refusal wins and an
+    # unbounded iterable is never drained.
+    parts = (_bytes(e, args[0]) for e in elements)
     try:
         return _compose.assemble_canonical_set(parts, args)
     except _Stop as s:

@@ -4,6 +4,7 @@
 import array
 import mmap
 import tempfile
+import tracemalloc
 import unittest
 
 import canonprims
@@ -238,11 +239,67 @@ class Api(unittest.TestCase):
         self.assertFalse(set(canonprims.SET_CODES) & set(canonprims.CODES))
 
     def test_internal_exception_does_not_escape(self):
-        try:
+        with self.assertRaises(Refusal) as caught:
             canonprims.canonicalize(b"[", L)
-        except Refusal as r:
-            self.assertIsNone(r.__cause__)
-            self.assertTrue(r.__suppress_context__)
+        r = caught.exception
+        self.assertEqual(r.code, "invalid_json")
+        self.assertIsNone(r.__cause__)
+        self.assertTrue(r.__suppress_context__)
+
+    def test_oversized_input_refused_before_copy(self):
+        # too_large comes from the length alone: no copy of the rejected
+        # buffer, and a str is refused before it is encoded.
+        big = bytearray(b"0" * (4 << 20))
+        tracemalloc.start()
+        try:
+            with self.assertRaises(Refusal) as caught:
+                canonprims.canonicalize(big, Limits(max_bytes=1))
+            _, peak = tracemalloc.get_traced_memory()
+        finally:
+            tracemalloc.stop()
+        self.assertEqual((caught.exception.code, caught.exception.offset), ("too_large", 1))
+        self.assertLess(peak, 1 << 20)
+        with self.assertRaises(Refusal) as caught:
+            canonprims.canonicalize("0" * 10, Limits(max_bytes=9))
+        self.assertEqual(caught.exception.code, "too_large")
+
+    def test_digest_alg_type(self):
+        with self.assertRaises(TypeError):
+            canonprims.digest(b"1", L, None)
+        with self.assertRaises(ValueError):
+            canonprims.digest(b"1", L, "sha512")
+
+    def test_assemble_is_lazy_and_ordered(self):
+        pulled = []
+
+        def elements(items):
+            for item in items:
+                pulled.append(item)
+                yield item
+            raise AssertionError("iterable advanced past the refusal")
+
+        # The first element is refused before the second is requested.
+        with self.assertRaises(Refusal) as caught:
+            canonprims.assemble_canonical_set(elements([b"[", b"1"]), L)
+        self.assertEqual(caught.exception.code, "invalid_json")
+        self.assertEqual(pulled, [b"["])
+        # max_bytes: "[0]" fits in 3, the second element does not; nothing
+        # after it is requested, however many follow.
+        pulled.clear()
+
+        def zeros():
+            while True:
+                pulled.append(b"0")
+                yield b"0"
+
+        with self.assertRaises(Refusal) as caught:
+            canonprims.assemble_canonical_set(zeros(), Limits(max_bytes=3))
+        self.assertEqual(caught.exception.code, "too_large")
+        self.assertEqual(len(pulled), 2)
+        # An earlier refusal wins over a later element that cannot be converted.
+        with self.assertRaises(Refusal) as caught:
+            canonprims.assemble_canonical_set(iter([b"?", "\ud800"]), L)
+        self.assertEqual(caught.exception.code, "invalid_json")
 
 
 if __name__ == "__main__":
