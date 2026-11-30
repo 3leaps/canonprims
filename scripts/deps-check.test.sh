@@ -1,13 +1,16 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: MIT OR Apache-2.0
-# The leaf-dependency guard refuses another *prims crate or rsfulmen however
-# it is declared, and accepts the workspace's own crates. The root Go module
+# The leaf-dependency guard refuses another *prims crate or a fulmen crate
+# (any name containing "fulmen") however it is declared, in the workspace or
+# a binding workspace, and accepts the workspace's own crates. The root Go module
 # must stay standard-library only.
 set -euo pipefail
 root="$(cd "$(dirname "$0")/.." && pwd -P)"
 scratch="$(mktemp -d)"
 trap 'rm -rf "$scratch"' EXIT
-git -C "$root" archive HEAD Cargo.toml Cargo.lock crates go.mod canon | tar -x -C "$scratch"
+git -C "$root" archive HEAD Cargo.toml Cargo.lock crates go.mod canon \
+	bindings/python/Cargo.toml bindings/python/Cargo.lock bindings/python/src \
+	bindings/typescript/Cargo.toml bindings/typescript/Cargo.lock bindings/typescript/src | tar -x -C "$scratch"
 mkdir -p "$scratch/scripts"
 cp "$root/scripts/deps-check.sh" "$scratch/scripts/"
 manifest="$scratch/crates/canonprims-json/Cargo.toml"
@@ -21,7 +24,7 @@ refused() {
 		echo "error: accepted: $1" >&2
 		exit 1
 	fi
-	grep -q 'depends on another prim or on rsfulmen' "$scratch/out" || { echo "error: refused for another reason: $1" >&2; cat "$scratch/out" >&2; exit 1; }
+	grep -q 'depends on another prim or on a fulmen crate' "$scratch/out" || { echo "error: refused for another reason: $1" >&2; cat "$scratch/out" >&2; exit 1; }
 }
 refused $'[dev-dependencies.rsfulmen]\nversion = "1" # : canonprims-'
 refused $'[dev-dependencies.other-prims]\nversion = "1"'
@@ -32,6 +35,28 @@ refused $'[target.\'cfg(unix)\'.dependencies.someprims]\nversion = "1"'
 refused $'[dev_dependencies.other-prims]\nversion = "1"'
 refused $'[build_dependencies.rsfulmen]\nversion = "1"'
 refused $'[target.\'cfg(unix)\'.dev_dependencies.someprims]\nversion = "1"'
+refused $'[dependencies.fulmen-core]\nversion = "1"'
+refused $'[dev-dependencies.gofulmen_bridge]\nversion = "1"'
+refused $'[dependencies.x]\npackage = "rsfulmen-sys"\nversion = "1"'
+refused $'[build-dependencies.myfulmenlib]\nversion = "1"'
+refused $'[dependencies.canonprims-fulmen]\npath = "../canonprims-fulmen"'
+refused $'[dependencies."fulmen-\xce\xbb"]\nversion = "1"'
+refused $'[dependencies.FulMen]\nversion = "1"'
+refused $'[dependencies."\xce\xbbprims"]\nversion = "1"'
+refused $'[dev-dependencies.canonprims-core]\nversion = "0.1"'
+refused $'[dev-dependencies.x]\npackage = "canonprims-core"\npath = "../../vendor/canonprims-core"'
+refused $'[dev-dependencies.x]\npackage = "canonprims-core"\ngit = "https://example.invalid/canonprims"'
+# The binding workspaces are checked too (the crate manifest is pristine, so
+# only the binding can be the cause).
+cp "$scratch/json.toml" "$manifest"
+for binding in python typescript; do
+	bm="$scratch/bindings/$binding/Cargo.toml"
+	cp "$bm" "$scratch/binding.toml"
+	printf '%s\n' '[dev-dependencies.rsfulmen]' 'version = "1"' >>"$bm"
+	if check; then echo "error: accepted rsfulmen in the $binding binding" >&2; exit 1; fi
+	grep -q "bindings/$binding/Cargo.toml: \[dev-dependencies\] rsfulmen" "$scratch/out" || { echo "error: $binding binding refused for another reason" >&2; cat "$scratch/out" >&2; exit 1; }
+	cp "$scratch/binding.toml" "$bm"
+done
 # The resolved graph cannot be read (a lockfile that no longer matches): the
 # check fails rather than skipping the graph.
 cp "$scratch/json.toml" "$manifest"
@@ -46,19 +71,138 @@ cp "$scratch/json.toml" "$manifest"
 # manifests do not show) is refused.
 mkdir -p "$scratch/bin"
 real_cargo="$(command -v cargo)"
+# Own packages as cargo metadata reports them: path packages in their own
+# directories.
+core="{\"name\":\"canonprims-core\",\"source\":null,\"manifest_path\":\"$scratch/crates/canonprims-core/Cargo.toml\"}"
+wasm="{\"name\":\"canonprims-wasm\",\"source\":null,\"manifest_path\":\"$scratch/bindings/typescript/Cargo.toml\"}"
 # shellcheck disable=SC2016 # expands in the stub
 printf '#!/bin/bash\nif [[ "$1" == metadata ]]; then echo %q; exit 0; fi\nexec %q "$@"\n' \
-	'{"packages":[{"name":"canonprims-core"},{"name":"other-prims"}]}' "$real_cargo" >"$scratch/bin/cargo"
+	"{\"packages\":[$core,{\"name\":\"other-prims\"}]}" "$real_cargo" >"$scratch/bin/cargo"
 chmod +x "$scratch/bin/cargo"
 if (cd "$scratch" && PATH="$scratch/bin:$PATH" scripts/deps-check.sh) >"$scratch/out" 2>&1; then
 	echo 'error: accepted a forbidden package in the resolved graph' >&2
 	exit 1
 fi
 grep -q 'appears in the resolved dependency graph' "$scratch/out" || { echo 'error: graph refusal not reported' >&2; cat "$scratch/out" >&2; exit 1; }
+# A forbidden package only in a binding workspace's resolved graph.
+# shellcheck disable=SC2016 # expands in the stub
+printf '#!/bin/bash\nif [[ "$1" == metadata ]]; then if [[ " $* " == *" bindings/typescript/Cargo.toml "* ]]; then echo %q; else echo %q; fi; exit 0; fi\nexec %q "$@"\n' \
+	"{\"packages\":[$wasm,{\"name\":\"fulmen-core\"}]}" "{\"packages\":[$core]}" "$real_cargo" >"$scratch/bin/cargo"
+if (cd "$scratch" && PATH="$scratch/bin:$PATH" scripts/deps-check.sh) >"$scratch/out" 2>&1; then
+	echo 'error: accepted a fulmen crate in a binding graph' >&2
+	exit 1
+fi
+grep -q 'resolved dependency graph of bindings/typescript/Cargo.toml' "$scratch/out" || { echo 'error: binding graph refusal not reported' >&2; cat "$scratch/out" >&2; exit 1; }
 # shellcheck disable=SC2016 # expands in the stub
 printf '#!/bin/bash\nif [[ "$1" == metadata ]]; then echo %q; exit 0; fi\nexec %q "$@"\n' \
-	'{"packages":[{"name":"canonprims-core"},{"name":"serde"}]}' "$real_cargo" >"$scratch/bin/cargo"
+	"{\"packages\":[$core,{\"name\":\"serde\",\"source\":\"registry+https://github.com/rust-lang/crates.io-index\",\"manifest_path\":\"/registry/serde/Cargo.toml\"}]}" "$real_cargo" >"$scratch/bin/cargo"
 (cd "$scratch" && PATH="$scratch/bin:$PATH" scripts/deps-check.sh) >"$scratch/out" 2>&1 || { echo 'error: refused a clean graph' >&2; cat "$scratch/out" >&2; exit 1; }
+# An own package name from a registry, or from another directory, is not
+# the repository's own package.
+for impostor in \
+	'{"name":"canonprims-core","source":"registry+https://github.com/rust-lang/crates.io-index","manifest_path":"/registry/canonprims-core/Cargo.toml"}' \
+	"{\"name\":\"canonprims-core\",\"source\":null,\"manifest_path\":\"$scratch/vendor/canonprims-core/Cargo.toml\"}" \
+	'{"name":"canonprims-core","source":null}'; do
+	# shellcheck disable=SC2016 # expands in the stub
+	printf '#!/bin/bash\nif [[ "$1" == metadata ]]; then echo %q; exit 0; fi\nexec %q "$@"\n' \
+		"{\"packages\":[$impostor]}" "$real_cargo" >"$scratch/bin/cargo"
+	if (cd "$scratch" && PATH="$scratch/bin:$PATH" scripts/deps-check.sh) >"$scratch/out" 2>&1; then
+		echo "error: accepted an impostor own package: $impostor" >&2
+		exit 1
+	fi
+	grep -q 'canonprims-core (an own package from outside its directory)' "$scratch/out" || { echo 'error: impostor refusal not reported' >&2; cat "$scratch/out" >&2; exit 1; }
+done
+rm "$scratch/bin/cargo"
+# A package locked only behind a feature (an optional dependency) is still
+# checked: every lockfile entry counts.
+for binding in python typescript; do
+	lockfile="$scratch/bindings/$binding/Cargo.lock"
+	cp "$lockfile" "$scratch/lock.orig"
+	printf '\n[[package]]\nname = "fulmen-hidden"\nversion = "1.0.0"\nsource = "registry+https://github.com/rust-lang/crates.io-index"\n' >>"$lockfile"
+	if check; then echo "error: accepted a locked fulmen crate in the $binding binding" >&2; exit 1; fi
+	grep -q "is locked in bindings/$binding/Cargo.lock" "$scratch/out" || { echo "error: $binding lockfile refusal not reported" >&2; cat "$scratch/out" >&2; exit 1; }
+	cp "$scratch/lock.orig" "$lockfile"
+done
+check || { cat "$scratch/out" >&2; echo 'error: pristine tree refused after the graph controls' >&2; exit 1; }
+# Declared dependencies of packages in the graph, as cargo metadata reports
+# them: an inactive optional declaration of a forbidden name, and an own name
+# declared from a registry, are refused even when no feature selects them.
+for declared in \
+	'{"name":"fulmen-hidden","source":"registry+https://github.com/rust-lang/crates.io-index","optional":true}' \
+	'{"name":"canonprims-core","source":"registry+https://github.com/rust-lang/crates.io-index","optional":true}' \
+	'{"name":"canonprims-core","source":null,"path":"/elsewhere/canonprims-core","optional":true}'; do
+	reg="{\"name\":\"helper\",\"source\":\"registry+https://github.com/rust-lang/crates.io-index\",\"manifest_path\":\"/registry/helper/Cargo.toml\",\"dependencies\":[$declared]}"
+	# shellcheck disable=SC2016 # expands in the stub
+	printf '#!/bin/bash\nif [[ "$1" == metadata ]]; then echo %q; exit 0; fi\nexec %q "$@"\n' \
+		"{\"packages\":[$core,$reg]}" "$real_cargo" >"$scratch/bin/cargo"
+	chmod +x "$scratch/bin/cargo"
+	if (cd "$scratch" && PATH="$scratch/bin:$PATH" scripts/deps-check.sh) >"$scratch/out" 2>&1; then
+		echo "error: accepted a declared dependency: $declared" >&2
+		exit 1
+	fi
+	grep -q 'helper declares ' "$scratch/out" || { echo 'error: declared-dependency refusal not reported' >&2; cat "$scratch/out" >&2; exit 1; }
+done
+# The accepted scope (docs/decisions/PDR-0002): a registry package that is
+# declared but never selected is not inspected. Once a change selects it, it
+# is in the graph, and its own declaration of a fulmen crate is refused.
+reg='{"name":"helper","source":"registry+https://github.com/rust-lang/crates.io-index","manifest_path":"/registry/helper/Cargo.toml","dependencies":[{"name":"dormant","source":"registry+https://github.com/rust-lang/crates.io-index","optional":true}]}'
+dormant='{"name":"dormant","source":"registry+https://github.com/rust-lang/crates.io-index","manifest_path":"/registry/dormant/Cargo.toml","dependencies":[{"name":"fulmen-hidden","source":"registry+https://github.com/rust-lang/crates.io-index","optional":false}]}'
+# shellcheck disable=SC2016 # expands in the stub
+printf '#!/bin/bash\nif [[ "$1" == metadata ]]; then echo %q; exit 0; fi\nexec %q "$@"\n' \
+	"{\"packages\":[$core,$reg,$dormant]}" "$real_cargo" >"$scratch/bin/cargo"
+chmod +x "$scratch/bin/cargo"
+if (cd "$scratch" && PATH="$scratch/bin:$PATH" scripts/deps-check.sh) >"$scratch/out" 2>&1; then
+	echo 'error: accepted a selected registry package that declares a fulmen crate' >&2
+	exit 1
+fi
+grep -q 'dormant declares fulmen-hidden' "$scratch/out" || { echo 'error: selected dormant chain not reported' >&2; cat "$scratch/out" >&2; exit 1; }
+rm "$scratch/bin/cargo"
+# Real Cargo fixtures (no stubs), with path crates outside the workspace so
+# that Cargo does not adopt them as members. Each regenerates the lockfiles
+# offline, then restores the pristine manifest and lockfiles.
+vendor="$(mktemp -d)"
+trap 'rm -rf "$scratch" "$vendor"' EXIT
+lock_manifests=(Cargo.toml bindings/python/Cargo.toml bindings/typescript/Cargo.toml)
+for m in ${lock_manifests[@]+"${lock_manifests[@]}"}; do cp "$scratch/$(dirname "$m")/Cargo.lock" "$scratch/$(dirname "$m")/Cargo.lock.orig"; done
+crate() {
+	mkdir -p "$vendor/$1/src"
+	: >"$vendor/$1/src/lib.rs"
+	printf '[package]\nname = "%s"\nversion = "0.1.0"\nedition = "2021"\n%s' "$2" "$3" >"$vendor/$1/Cargo.toml"
+}
+relock() {
+	local m
+	for m in ${lock_manifests[@]+"${lock_manifests[@]}"}; do
+		(cd "$scratch" && CARGO_NET_OFFLINE=true cargo metadata --format-version 1 --manifest-path "$m" >/dev/null 2>&1) || {
+			echo "error: could not relock $m for a fixture" >&2
+			exit 1
+		}
+	done
+}
+restore() {
+	local m
+	cp "$scratch/json.toml" "$manifest"
+	for m in ${lock_manifests[@]+"${lock_manifests[@]}"}; do cp "$scratch/$(dirname "$m")/Cargo.lock.orig" "$scratch/$(dirname "$m")/Cargo.lock"; done
+}
+crate hidden fulmen-hidden ''
+crate bridge bridge $'\n[dependencies]\nghost = { package = "fulmen-hidden", path = "../hidden", optional = true }\n'
+crate bridge2 bridge2 ''
+# A: a path crate whose optional dependency on a fulmen crate no feature
+# selects (it is in neither the lockfile nor the graph).
+cp "$scratch/json.toml" "$manifest"
+printf '\n[dependencies.bridge]\npath = "%s"\n' "$vendor/bridge" >>"$manifest"
+relock
+if check; then echo 'error: accepted an inactive transitive fulmen dependency' >&2; exit 1; fi
+grep -q 'bridge declares fulmen-hidden' "$scratch/out" || { echo 'error: inactive declaration not reported' >&2; cat "$scratch/out" >&2; exit 1; }
+grep -q 'bridge (a local path package that is not a repository package)' "$scratch/out" || { echo 'error: foreign path package not reported' >&2; cat "$scratch/out" >&2; exit 1; }
+restore
+# B: an optional dependency of a workspace crate that only a feature selects:
+# found only because the graph is read with all features.
+printf '\n[dependencies.bridge2]\npath = "%s"\noptional = true\n\n[features]\nextra = ["dep:bridge2"]\n' "$vendor/bridge2" >>"$manifest"
+relock
+if check; then echo 'error: accepted a feature-gated foreign path package' >&2; exit 1; fi
+grep -q 'bridge2 (a local path package that is not a repository package)' "$scratch/out" || { echo 'error: feature-gated package not reported' >&2; cat "$scratch/out" >&2; exit 1; }
+restore
+check || { cat "$scratch/out" >&2; echo 'error: pristine tree refused after the Cargo fixtures' >&2; exit 1; }
 # Go: a require or replace directive in go.mod is refused, and so is any
 # non-standard import, while the module's own packages are accepted.
 cp "$scratch/go.mod" "$scratch/go.mod.orig"
@@ -117,4 +261,4 @@ controls 'a cgo-only import' zz_cgo.go 'package canon\n\n// #include <stdio.h>\n
 # cgo itself, with no non-standard import, is refused: the module is cgo-free.
 controls 'import "C" behind a cgo tag' zz_cgo2.go '//go:build cgo\n\npackage canon\n\n// #include <stdio.h>\nimport "C"\n' 'uses cgo (import "C")'
 check || { cat "$scratch/out" >&2; echo 'error: pristine Go tree refused after controls' >&2; exit 1; }
-echo '[ok] leaf-dependency guard: comments, dev/build/target tables and aliases, renames, separators, unreadable graph, Go require, failed go list, imports, look-alike paths, test-only, platform-tagged and cgo imports, and cgo itself'
+echo '[ok] leaf-dependency guard: fulmen names (any case or script), own-package provenance, locked optional packages, inactive and feature-gated declarations (real Cargo fixtures), foreign path packages, binding workspaces, comments, dev/build/target tables and aliases, renames, separators, unreadable graph, Go require, failed go list, imports, look-alike paths, test-only, platform-tagged and cgo imports, and cgo itself'

@@ -68,8 +68,9 @@ generated input.
 ### Do not
 
 - Push without maintainer approval
-- Add a dependency on any other prim, or on `rsfulmen`, to any crate or to
-  the Go module (`make deps-check` refuses it)
+- Add a dependency on any other prim, or on a fulmen library (`rsfulmen` or
+  any crate whose name contains `fulmen`), to any crate, either binding
+  workspace, or the Go module (`make deps-check` refuses it)
 - Add a third-party Go dependency, or a public `serde_json` type to core or json
 - Normalize Unicode, parse YAML, or add schema validation
 - Repair input silently

@@ -21,19 +21,31 @@ import sys
 
 # Import the standard library only: never a module from this script's
 # directory or the working directory. YAML is read by the yamlprims CLI through
-# scripts/yaml_json.py, loaded by its path (CANONPRIMS_YAMLPRIMS_BIN).
+# scripts/yaml_json.py, compiled from its source (CANONPRIMS_YAMLPRIMS_BIN).
 _here = os.path.dirname(os.path.abspath(__file__))
 _untrusted = {os.path.realpath(p) for p in (_here, os.getcwd())}
 sys.path[:] = [p for p in sys.path if p not in ("", ".") and os.path.realpath(p) not in _untrusted]
 sys.dont_write_bytecode = True
 import hashlib  # noqa: E402
-import importlib.util  # noqa: E402
 import re  # noqa: E402
 import subprocess  # noqa: E402
+import types  # noqa: E402
 
-_spec = importlib.util.spec_from_file_location("canonprims_yaml_json", os.path.join(_here, "yaml_json.py"))
-yaml_json = importlib.util.module_from_spec(_spec)
-_spec.loader.exec_module(yaml_json)
+
+def _load_reader():
+    """Compile and run the reader from its source bytes. Never through the
+    import system, which would execute a cached .pyc from the untracked
+    scripts/__pycache__ whenever its recorded source size and mtime match."""
+    path = os.path.join(_here, "yaml_json.py")
+    with open(path, "rb") as handle:
+        source = handle.read()
+    module = types.ModuleType("canonprims_yaml_json")
+    module.__file__ = path
+    exec(compile(source, path, "exec", dont_inherit=True), module.__dict__)
+    return module
+
+
+yaml_json = _load_reader()
 
 PIN = "config/release/release-workflow.sha256"
 WORKFLOWS = ".github/workflows/"

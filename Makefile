@@ -131,7 +131,7 @@ workflow-pin: ## Every workflow matches its reviewed digest and is read-only (ne
 jq-portability: ## jq variables are valid in jq 1.6 and 1.7
 	@scripts/jq-portability.sh
 
-deps-check: ## Leaf rule: no prim, rsfulmen or Go module dependencies
+deps-check: ## Leaf rule: no prim, fulmen or Go module dependencies
 	scripts/deps-check.sh
 	@echo "[ok] deps-check"
 

@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: MIT OR Apache-2.0
-# canonprims is a leaf: it imports no other prim and no rsfulmen, and the Go
+# canonprims is a leaf: it imports no other prim and no fulmen library
+# (rsfulmen or any other crate whose name contains "fulmen"), and the Go
 # module uses the standard library only.
 set -euo pipefail
 
@@ -8,11 +9,39 @@ root="$(cd "$(dirname "$0")/.." && pwd)"
 cd "${root}"
 fail=0
 
-# No dependency of any kind (normal, dev, build, target-specific) on another
-# *prims crate or on rsfulmen, by package name, in any workspace manifest.
-if ! python3 -I - Cargo.toml crates/*/Cargo.toml <<'PY'
-import re, sys, tomllib
-forbidden = re.compile(r"^(?:[a-z0-9_-]*prims|rsfulmen)(?:[-_][a-z0-9_-]*)?$")
+# The policy, shared by the three checks below. A name is forbidden when it
+# contains "fulmen" anywhere (any case, any script; no exemption), or when it
+# names a prim (a "prims" segment) other than this repository's own packages.
+# An own package name is accepted only from its own directory in this
+# repository: a path or workspace dependency, never a registry or git one.
+policy='
+import os, re
+OWN = {
+    "canonprims-core": "crates/canonprims-core",
+    "canonprims-json": "crates/canonprims-json",
+    "canonprims-cli": "crates/canonprims-cli",
+    "canonprims-py": "bindings/python",
+    "canonprims-wasm": "bindings/typescript",
+}
+ROOT = os.path.realpath(os.getcwd())
+def forbidden(name):
+    n = name.casefold()
+    if "fulmen" in n:
+        return True
+    if n in OWN:
+        return False
+    return re.search(r"prims(?:$|[-_])", n) is not None
+def own_dir(name):
+    d = OWN.get(name.casefold())
+    return None if d is None else os.path.join(ROOT, d)
+'
+
+# No dependency of any kind (normal, dev, build, target-specific, workspace)
+# on another prim or on a fulmen crate, by package name, in any manifest: the
+# workspace and its crates, and each binding workspace.
+manifests=(Cargo.toml crates/*/Cargo.toml bindings/python/Cargo.toml bindings/typescript/Cargo.toml)
+if ! python3 -I -c "${policy}"'
+import sys, tomllib
 # Cargo accepts the underscore spellings as aliases.
 KEYS = ("dependencies", "dev-dependencies", "dev_dependencies", "build-dependencies", "build_dependencies")
 bad = []
@@ -28,31 +57,85 @@ for path in sys.argv[1:]:
     for table, deps in sources:
         for alias, spec in deps.items():
             name = spec.get("package", alias) if isinstance(spec, dict) else alias
-            name = name.lower()
-            if forbidden.match(name) and not name.startswith("canonprims-") and name != "canonprims":
+            if forbidden(name):
                 bad.append(f"{path}: [{table}] {alias}")
+                continue
+            home = own_dir(name)
+            if home is None:
+                continue
+            ok = isinstance(spec, dict) and (
+                spec.get("workspace") is True
+                or ("path" in spec and "git" not in spec and "registry" not in spec
+                    and os.path.realpath(os.path.join(os.path.dirname(path), spec["path"])) == home)
+            )
+            if not ok:
+                bad.append(f"{path}: [{table}] {alias} (an own package from outside its directory)")
 for line in bad:
     print(line)
 sys.exit(1 if bad else 0)
-PY
-then
-  echo "deps-check: a canonprims crate depends on another prim or on rsfulmen" >&2
+' ${manifests[@]+"${manifests[@]}"}; then
+  echo "deps-check: a canonprims crate depends on another prim or on a fulmen crate" >&2
   fail=1
 fi
-# The resolved graph (every edge kind). Failing to read it fails the check.
-if ! metadata="$(cargo metadata --locked --format-version 1 2>/dev/null)"; then
-  echo "deps-check: cargo metadata failed; the dependency graph was not checked" >&2
-  fail=1
-elif ! printf '%s' "$metadata" | python3 -I -c '
-import json, re, sys
-forbidden = re.compile(r"^(?:[a-z0-9_-]*prims|rsfulmen)(?:[-_][a-z0-9_-]*)?$")
-names = {p["name"].lower() for p in json.load(sys.stdin)["packages"]}
-bad = sorted(n for n in names if forbidden.match(n) and not n.startswith("canonprims-") and n != "canonprims")
+# Every locked package of each workspace, and the resolved graph with all
+# features: each package, and each dependency every package declares, active
+# or not (an optional dependency that no feature enables appears in neither
+# the lockfile nor the graph). Local path packages other than this
+# repository's own are refused. Failing to read either fails the check.
+# Scope: the dependencies of a crates.io package that is declared but never
+# selected are not in the lockfile or the graph and are not inspected; a
+# change that selects such a package brings them into both and is refused.
+for manifest in Cargo.toml bindings/python/Cargo.toml bindings/typescript/Cargo.toml; do
+  lock="$(dirname "$manifest")/Cargo.lock"
+  if ! python3 -I -c "${policy}"'
+import sys, tomllib
+bad = []
+for p in tomllib.load(open(sys.argv[1], "rb")).get("package", []):
+    name = p["name"]
+    if forbidden(name) or (own_dir(name) is not None and "source" in p):
+        bad.append(name)
 print("\n".join(bad))
+sys.exit(1 if bad else 0)
+' "$lock"; then
+    echo "deps-check: a prim or a fulmen crate is locked in ${lock}, or the lockfile could not be read" >&2
+    fail=1
+  fi
+  if ! metadata="$(cargo metadata --locked --all-features --format-version 1 --manifest-path "$manifest" 2>/dev/null)"; then
+    echo "deps-check: cargo metadata failed for ${manifest}; its dependency graph was not checked" >&2
+    fail=1
+  elif ! printf '%s' "$metadata" | python3 -I -c "${policy}"'
+import json, sys
+bad = []
+for p in json.load(sys.stdin)["packages"]:
+    name = p["name"]
+    if forbidden(name):
+        bad.append(name)
+    elif own_dir(name) is not None and (
+        p.get("source") is not None
+        or os.path.realpath(os.path.dirname(p.get("manifest_path") or "/")) != own_dir(name)
+    ):
+        bad.append(f"{name} (an own package from outside its directory)")
+    elif own_dir(name) is None and p.get("source") is None:
+        # A local path package outside the repository packages: its inactive
+        # declarations would escape the lockfile and the graph.
+        bad.append(f"{name} (a local path package that is not a repository package)")
+    # Every declared dependency of every package, active or not (an optional
+    # dependency no feature enables is in neither the lockfile nor the graph).
+    for d in p.get("dependencies", []):
+        dep = d.get("name", "")
+        if forbidden(dep):
+            bad.append(f"{name} declares {dep}")
+        elif own_dir(dep) is not None and (
+            d.get("source") is not None
+            or os.path.realpath(d.get("path") or "/") != own_dir(dep)
+        ):
+            bad.append(f"{name} declares {dep} (an own package from outside its directory)")
+print("\n".join(sorted(bad)))
 sys.exit(1 if bad else 0)'; then
-  echo "deps-check: a prim or rsfulmen appears in the resolved dependency graph, or the graph could not be read" >&2
-  fail=1
-fi
+    echo "deps-check: a prim or a fulmen crate appears in the resolved dependency graph of ${manifest}, or the graph could not be read" >&2
+    fail=1
+  fi
+done
 if grep -nE '^[[:space:]]*(require|replace)\b' go.mod; then
   echo "deps-check: go.mod must have no require or replace directives" >&2
   fail=1

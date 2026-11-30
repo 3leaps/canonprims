@@ -17,8 +17,14 @@ relates-to:
    other-registry dependency outside the workspace (`deny.toml` `[sources]`;
    the release source check refuses them again at the tag). The Go module has
    no requirements at all.
-2. **Leaf.** canonprims depends on no other estate primitive library
-   (`scripts/deps-check.sh`).
+2. **Leaf.** canonprims depends on no other estate primitive library and on
+   no fulmen library (`scripts/deps-check.sh`). The check reads the manifests,
+   every locked package, the all-features dependency graph, and every
+   dependency that a package in that graph declares, whether or not a feature
+   selects it. Its scope is that graph: a dependency reachable only through a
+   crates.io package that is itself declared but never selected is in neither
+   the lockfile nor the graph, so it is not inspected until a change selects
+   it, and that change is then refused.
 3. **TLS.** OpenSSL and native-tls are banned; anything needing TLS uses
    rustls (`deny.toml` `[bans]`).
 4. **Licenses and advisories.** Permissive licenses only; advisories are
