@@ -14,6 +14,8 @@
 # The tests run from outside the source tree with -I, so they import the
 # installed wheel, never bindings/python/src.
 # PYTHON names the interpreter the wheel is installed into (>= 3.10).
+# PYTHON_CHECK_KEEP=<dir> copies the wheel that passed every check into an
+# existing directory (the tag workflow's release wheel).
 set -euo pipefail
 
 root="$(cd "$(dirname "$0")/.." && pwd)"
@@ -125,4 +127,8 @@ for seed in ${seeds}; do
   done
   echo "python-check: compose seed ${seed} agrees with Rust (${count} inputs; ${compose_ops})" >&2
 done
+if [ -n "${PYTHON_CHECK_KEEP:-}" ]; then
+  [ -d "${PYTHON_CHECK_KEEP}" ] || { echo "python-check: PYTHON_CHECK_KEEP is not a directory" >&2; exit 1; }
+  cp "${wheels[0]}" "${PYTHON_CHECK_KEEP}/"
+fi
 echo "[ok] python-check"

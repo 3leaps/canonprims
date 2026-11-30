@@ -45,10 +45,6 @@ yaml_json = _load_reader()
 ACTIONS = {"actions/checkout", "actions/upload-artifact", "dtolnay/rust-toolchain"}
 RUNNERS = {"ubuntu-24.04", "macos-15", "windows-2025", "ubuntu-latest-arm64-s", "windows-latest-arm64-s"}
 SBOM_IMAGE = "ghcr.io/fulmenhq/sbom-tools@sha256:b873d97b18f9b6b06faff990009e5198379fdab16c1fbc8c1fe4b0c0e351ac1b"
-# PyPA manylinux2014 images (glibc 2.17) for the Linux wheels, tag
-# 2026.11.21-1 of each, pinned by digest.
-MANYLINUX_AMD64 = "quay.io/pypa/manylinux2014_x86_64@sha256:8a79ff36ce155d8f242dc8013d73c5e8bbe937defb15de7d7afb342c1ab537f4"
-MANYLINUX_ARM64 = "quay.io/pypa/manylinux2014_aarch64@sha256:382236bfd11d86894d9792a6fa5286190b8dd3d075a7032284e123c288711e4f"
 # Each must be the start of an executable line in the verify job.
 MANDATORY = (
     '(cd "$tool_dir" && sha256sum --check "$GITHUB_WORKSPACE/config/release/decernor-ci-sha256.txt")',
@@ -84,7 +80,6 @@ ALLOWED_STEP_ENV_KEYS = {
     "GITHUB_TOKEN",
     "GH_TOKEN",
     "INPUT_TAG",
-    "PYTHON",
     "STAGE_COMMIT",
     "STAGE_VERSION",
     "SUFFIX",
@@ -107,7 +102,7 @@ PROFILES = {
         "trigger": {"push": {"tags": ["v*"]}},
         "workflow_env": {"CARGO_TERM_COLOR": "always", "RUST_TOOLCHAIN": "1.88.0"},
         "verify_outputs": VERIFY_OUTPUTS,
-        "images": [MANYLINUX_AMD64, MANYLINUX_ARM64, SBOM_IMAGE],
+        "images": [SBOM_IMAGE],
         "boundary": "release-identity.json",
         "verify_steps": [
             {
@@ -421,37 +416,19 @@ PROFILES = {
     },
 }
 SECRET = re.compile(r"(?i)\bsecrets\b|CARGO_REGISTRY_TOKEN|NODE_AUTH_TOKEN")
-# The one reviewed way to start a container from a step: the wheel build,
-# exactly this command, with the image and target bound to each other. Every
-# other step must not name a container runtime in any spelling.
-WHEEL_RUN = re.compile(
-    r'mkdir -p "(?P<out>\$PWD/dist/wheel|\$RUNNER_TEMP/wheel)"\n'
-    r'docker run --rm --user "\$\(id -u\):\$\(id -g\)" -e HOME=/tmp/home '
-    r'-v "\$PWD:/src" -v "(?P=out):/out" -w /src '
-    r'(?P<image>\S+) '
-    r"bash -c 'mkdir -p \"\$HOME\" && git config --global --add safe.directory /src && "
-    r"scripts/build-wheel\.sh (?P<target>\S+) /out'\n?"
-)
-WHEEL_IMAGES = {
-    "x86_64-unknown-linux-gnu": MANYLINUX_AMD64,
-    "aarch64-unknown-linux-gnu": MANYLINUX_ARM64,
-}
+# No step starts a container: the release workflow's only container is the
+# SBOM job's digest-pinned image (a job-level container, checked against the
+# profile's images). A step that names a container runtime in any spelling is
+# refused.
 # Quotes, backslashes and expansion characters removed, so d'o'cker, \docker
 # and /usr/bin/docker all read as docker.
 RUNTIME = re.compile(r"(?i)docker|podman|nerdctl|ctr\b|buildah|containerd|runc\b")
 
 
 def container_run(code):
-    """The image a reviewed wheel-build step runs, or None if the step names
-    no container runtime; anything else fails."""
-    if not RUNTIME.search(re.sub(r"[\\'\"$`{}()]", "", code)):
-        return None
-    # One command per line, runs of blanks as one space.
-    lines = [" ".join(line.split()) for line in code.splitlines() if line.strip()]
-    m = WHEEL_RUN.fullmatch("\n".join(lines) + "\n")
-    if not m or WHEEL_IMAGES.get(m.group("target")) != m.group("image"):
-        fail("a container may start only from the reviewed wheel-build step")
-    return m.group("image")
+    """Fail if a step's shell code names a container runtime."""
+    if RUNTIME.search(re.sub(r"[\\'\"$`{}()]", "", code)):
+        fail("a step must not start a container")
 
 
 def fail(reason):
@@ -476,7 +453,6 @@ ALLOWED_STEP_ENV_ITEMS = frozenset(
         ("GITHUB_TOKEN", "${{ github.token }}"),
         ("GH_TOKEN", "${{ github.token }}"),
         ("INPUT_TAG", "${{ inputs.tag }}"),
-        ("PYTHON", "${{ matrix.python }}"),
         ("STAGE_COMMIT", "${{ needs.verify.outputs.commit }}"),
         ("STAGE_VERSION", "${{ needs.verify.outputs.version }}"),
         ("SUFFIX", "${{ matrix.artifact_suffix }}"),
@@ -675,12 +651,10 @@ def check_data(data, profile):
                         fail(f"{name}: checkout step must be first with reviewed with mapping")
             if FORBIDDEN_COMMANDS.search(shell_code(step.get("run", ""))):
                 fail("workflow release creation or publication")
-            image = container_run(shell_code(step.get("run", "")))
-            if image is not None:
-                images.append(image)
+            container_run(shell_code(step.get("run", "")))
             for value in strings({k: v for k, v in step.items() if k != "run"}):
                 if RUNTIME.search(re.sub(r"[\\'\"$`{}()]", "", value)):
-                    fail("a container may start only from the reviewed wheel-build step")
+                    fail("a step must not start a container")
         if checkout_count != 1:
             fail(f"{name}: job must have exactly one checkout step")
     # A crate verification job uploads exactly the directory the verifier
@@ -928,6 +902,7 @@ def mutations(text):
     run = "          set -euo pipefail\n"
     checkout = "      - name: Checkout\n"
     first_runs_on = "    runs-on: ubuntu-24.04\n"
+    wheel_run = '          PYTHON_CHECK_KEEP="$PWD/dist/wheel" scripts/python-check.sh\n'
     return [
         sub("permissions:\n  contents: read", "permissions:\n  contents: write"),
         sub("permissions:\n  contents: read", "permissions: write-all"),
@@ -961,20 +936,9 @@ def mutations(text):
         sub("    needs: verify\n", ""),
         sub("sbom-tools@sha256:b873d9", "sbom-tools@sha256:000000"),
         sub(SBOM_IMAGE, "ghcr.io/fulmenhq/sbom-tools:latest"),
-        # Each wheel image: another digest, a moving tag, or the two swapped.
-        sub("manylinux2014_x86_64@sha256:8a79ff", "manylinux2014_x86_64@sha256:000000"),
-        sub(MANYLINUX_AMD64, "quay.io/pypa/manylinux2014_x86_64:latest"),
-        sub("manylinux2014_aarch64@sha256:382236", "manylinux2014_aarch64@sha256:000000"),
-        sub(MANYLINUX_ARM64, "quay.io/pypa/manylinux2014_aarch64:latest"),
-        # A container only from the reviewed wheel-build step, its image the
-        # operand docker runs and bound to the target (RELB-DV-04 shapes).
-        sub(MANYLINUX_AMD64 + " \\", MANYLINUX_AMD64 + " && docker pull docker.io/evil/builder:latest \\"),
-        sub(MANYLINUX_AMD64 + " \\", "evil-builder \\"),
-        sub(MANYLINUX_AMD64 + " \\", "alpine:latest echo " + MANYLINUX_AMD64 + " \\"),
-        sub(MANYLINUX_AMD64 + " \\", MANYLINUX_ARM64 + " \\"),
-        sub("scripts/build-wheel.sh x86_64-unknown-linux-gnu /out", "scripts/build-wheel.sh aarch64-unknown-linux-gnu /out"),
-        sub('docker run --rm --user', 'docker run --rm --privileged --user'),
-        sub('-v "$PWD:/src"', '-v "/:/src"'),
+        # No step starts a container, however the runtime is spelled; the
+        # universal wheel is built on the runner, never in an image.
+        sub(wheel_run, wheel_run + "          docker run --rm quay.io/pypa/manylinux2014_x86_64 true\n"),
         sub(run, run + "          docker exec x sh\n"),
         sub(run, run + "          /usr/bin/docker pull ghcr.io/example/builder:latest\n"),
         sub(run, run + "          /usr/bin/docker run --rm docker.io/evil/builder:latest\n"),
@@ -1062,7 +1026,7 @@ def rule_mutations(parsed, name):
     case("checkout step must be first with reviewed with mapping",
          lambda doc: steps(doc)[0]["with"].update({"persist-credentials": True}))
     case("workflow release creation or publication", lambda doc: append_run(doc, "gh release create v1\n"))
-    case("a container may start only from the reviewed wheel-build step", lambda doc: steps(doc)[0].update({"name": "docker run x"}))
+    case("a step must not start a container", lambda doc: steps(doc)[0].update({"name": "docker run x"}))
     case("job must have exactly one checkout step", lambda doc: steps(doc).__setitem__(0, {"name": "Checkout", "run": "true"}))
     return cases
 

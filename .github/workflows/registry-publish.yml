@@ -5,8 +5,8 @@
 #   1. verify (contents: read) restores and verifies the signed tag against the
 #      committed pin, checks that the tagged source is inert, downloads the
 #      published (non-draft) GitHub release, verifies both minisign and OpenPGP
-#      subkey signatures on SHA256SUMS and SHA512SUMS, verifies all 20 asset
-#      checksums and embedded wheel/npm metadata, and uploads the verified
+#      subkey signatures on SHA256SUMS and SHA512SUMS, verifies every asset
+#      checksum and the embedded wheel/npm metadata, and uploads the verified
 #      stage as a workflow artifact.
 #   2. publish-pypi and publish-npm run only when dry_run is false, are gated
 #      by the publish-pypi and publish-npm GitHub environments (required

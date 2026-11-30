@@ -20,6 +20,15 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
   public export keeps its signature; a limit above `Number.MAX_SAFE_INTEGER`
   now behaves as that maximum (it was 2^32 - 1, the WebAssembly address
   range)
+- Release artifacts: from 0.2.0 a release ships one universal
+  `canonprims-X.Y.Z-py3-none-any.whl` instead of five `cp310-abi3` wheels. The
+  tag workflow builds it once (hash-pinned `flit_core`, `SOURCE_DATE_EPOCH`
+  from the tagged commit), checks and tests it with `scripts/python-check.sh`,
+  and keeps that exact wheel; the npm package builds without a WebAssembly
+  target. Signing, staging, OIDC publication and registry verification expect
+  the universal wheel from 0.2.0 and still verify the five abi3 wheels of a
+  published 0.1.x release. `scripts/build-wheel.sh`, the manylinux2014 images
+  and the rustup-init pins are removed
 - Python and TypeScript expose the composition helpers: `vector`,
   `vector_of_canonical` / `vectorOfCanonical`, `canonicalize_ndjson` /
   `canonicalizeNdjson`, `sort_canonical_set` / `sortCanonicalSet`,

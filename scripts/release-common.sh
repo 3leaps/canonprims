@@ -63,16 +63,42 @@ release_base_assets() {
     release_binding_assets "$version"
 }
 
-# The Python wheels (abi3, CPython 3.10 and later) and the npm package the
-# tag workflow builds and tests. Names are exact: maturin's platform tags and
-# npm pack's scoped tarball name.
+# The Python wheels and the npm package the tag workflow builds and tests, by
+# release: 0.1.x shipped five abi3 wheels compiled from the Rust
+# implementation (maturin's platform tags), so staging and verifying those
+# published releases still expects them; later releases ship one universal
+# pure-Python wheel. The npm package is npm pack's scoped tarball name.
 release_binding_assets() {
-    local version="$1" tag
-    for tag in manylinux_2_17_x86_64.manylinux2014_x86_64 manylinux_2_17_aarch64.manylinux2014_aarch64 \
-        macosx_11_0_arm64 win_amd64 win_arm64; do
-        printf 'canonprims-%s-cp310-abi3-%s.whl\n' "$version" "$tag"
-    done
+    local version="$1"
+    release_wheel_assets "$version"
     printf '3leaps-canonprims-%s.tgz\n' "$version"
+}
+
+release_wheel_assets() {
+    local version="$1" tag
+    case "$version" in
+    0.1.*)
+        for tag in manylinux_2_17_x86_64.manylinux2014_x86_64 manylinux_2_17_aarch64.manylinux2014_aarch64 \
+            macosx_11_0_arm64 win_amd64 win_arm64; do
+            printf 'canonprims-%s-cp310-abi3-%s.whl\n' "$version" "$tag"
+        done
+        ;;
+    *) printf 'canonprims-%s-py3-none-any.whl\n' "$version" ;;
+    esac
+}
+
+# The tag workflow's wheel artifact names, by release: one per platform for
+# 0.1.x, one universal wheel after.
+release_wheel_artifacts() {
+    local version="$1" suffix
+    case "$version" in
+    0.1.*)
+        for suffix in linux-amd64 linux-arm64 darwin-arm64 windows-amd64 windows-arm64; do
+            printf 'wheel-%s\n' "$suffix"
+        done
+        ;;
+    *) printf 'wheel\n' ;;
+    esac
 }
 
 # The source archive of a commit: git archive of the whole tree under a

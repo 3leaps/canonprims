@@ -5,7 +5,8 @@
 Usage:
   release-verify-registries.py [--expect-provenance | --bootstrap-no-provenance] STAGE_DIR VERSION [all|pypi|npm]
 
-STAGE_DIR holds SHA256SUMS, SHA512SUMS, the five cp310-abi3 wheels, and the
+STAGE_DIR holds SHA256SUMS, SHA512SUMS, the release's Python wheels (one
+universal py3-none-any wheel; the five cp310-abi3 wheels for 0.1.x), and the
 npm tarball (3leaps-canonprims-VERSION.tgz) as needed for the selected
 registry scope. Both registries are polled with a bounded retry when HTTP 404
 is returned immediately after upload (for example, while npm's async package
@@ -40,13 +41,23 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
-WHEEL_TAGS = (
+# 0.1.x shipped five abi3 wheels compiled from the Rust implementation;
+# verifying those published releases still expects exactly them. Later
+# releases ship one universal pure-Python wheel. scripts/release-common.sh
+# (release_wheel_assets) carries the same rule for staging and publishing.
+LEGACY_WHEEL_TAGS = (
     "manylinux_2_17_x86_64.manylinux2014_x86_64",
     "manylinux_2_17_aarch64.manylinux2014_aarch64",
     "macosx_11_0_arm64",
     "win_amd64",
     "win_arm64",
 )
+
+
+def expected_wheels(version: str) -> set[str]:
+    if version.startswith("0.1."):
+        return {f"canonprims-{version}-cp310-abi3-{tag}.whl" for tag in LEGACY_WHEEL_TAGS}
+    return {f"canonprims-{version}-py3-none-any.whl"}
 
 EXPECTED_REPO = "3leaps/canonprims"
 EXPECTED_WORKFLOW_PATH = ".github/workflows/registry-publish.yml"
@@ -1245,8 +1256,8 @@ def verify_pypi(
     integrity_base = (base[:-5] if base.endswith("/pypi") else base) + "/integrity"
     trust_root = load_trust_root(base)
 
-    expected_wheels = {f"canonprims-{version}-cp310-abi3-{tag}.whl" for tag in WHEEL_TAGS}
-    for name in sorted(expected_wheels):
+    wheels = expected_wheels(version)
+    for name in sorted(wheels):
         if name not in sha256s:
             fail(f"SHA256SUMS missing {name}")
         wheel = stage / name
@@ -1287,15 +1298,15 @@ def verify_pypi(
             fail(f"PyPI file {filename} missing sha256 digest")
         published[filename] = digest
 
-    if set(published) != expected_wheels:
-        fail(f"PyPI wheel set differs: expected {sorted(expected_wheels)}, got {sorted(published)}")
-    for name in sorted(expected_wheels):
+    if set(published) != wheels:
+        fail(f"PyPI wheel set differs: expected {sorted(wheels)}, got {sorted(published)}")
+    for name in sorted(wheels):
         if published[name] != sha256s[name]:
             fail(f"PyPI sha256 mismatch for {name}: {published[name]} != {sha256s[name]}")
         if expect_provenance:
             verify_pypi_provenance(integrity_base, version, name, sha256s[name], attempts, sleep_sec, trust_root)
     prov_note = ", PEP 740 provenance verified" if expect_provenance else ", bootstrap (no provenance)"
-    print(f"[ok] PyPI canonprims=={version}: 5 wheels match signed SHA256SUMS (org: 3leaps{prov_note})")
+    print(f"[ok] PyPI canonprims=={version}: {len(wheels)} wheel(s) match signed SHA256SUMS (org: 3leaps{prov_note})")
 
 
 def verify_npm(
