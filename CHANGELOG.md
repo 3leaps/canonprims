@@ -7,6 +7,13 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ## [Unreleased]
 
+- `make ts-runtime-gate` (and a CI job) runs the TypeScript package in
+  headless Chrome under `default-src 'none'; script-src 'self'` and in a
+  pinned workerd release with Node.js compatibility off; every corpus case
+  must agree with Node.js, and each environment's controls must show it
+  refuses WebAssembly compilation, string evaluation and (in workerd)
+  `node:fs`, while WebAssembly compiles on a page that allows
+  `'wasm-unsafe-eval'`
 - The Python package is a pure-Python implementation of `jcs/rfc8785`
   (standard library only): one `py3-none-any` wheel built with `flit_core`
   replaces the five compiled `cp310-abi3` wheels, so it installs on any

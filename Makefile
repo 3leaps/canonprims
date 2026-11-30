@@ -10,13 +10,14 @@
 #   make crosscheck  Rust, Go, Python and TypeScript agreement only
 #   make python-check  Python implementation: wheel, tests, corpus and Rust agreement
 #   make ts-check      TypeScript implementation: package, tests, corpus and Rust agreement
+#   make ts-runtime-gate  TypeScript under a strict-CSP browser page and workerd (not in check)
 
 SHELL := bash
 .SHELLFLAGS := -eu -o pipefail -c
 
 .PHONY: all help check precommit prepush fmt fmt-check lint test test-rust test-go msrv-check
 .PHONY: pr-final surface-scan content-check jq-portability doctor
-.PHONY: corpus corpus-check witness witness-controls crosscheck python-check ts-check deny deps-check workflow-pin version version-check build clean
+.PHONY: corpus corpus-check witness witness-controls crosscheck python-check ts-check ts-runtime-gate deny deps-check workflow-pin version version-check build clean
 .PHONY: release-tooling-test release-check release-github-preflight release-preflight release-prepare-tag-message release-tag release-push-tag
 .PHONY: release-verify-tag release-verify-remote-tag release-record-anchor release-export-pin release-validate-pin
 .PHONY: release-insert-anchors release-crates-list release-source-check release-crates-clean release-clean
@@ -110,6 +111,9 @@ python-check: ## Python implementation: build the wheel, run its tests and corpu
 
 ts-check: ## TypeScript implementation: build the package, run its tests and corpus, agree with Rust
 	PYTHON=$(PYTHON) scripts/ts-check.sh
+
+ts-runtime-gate: ## TypeScript under a strict-CSP browser page and workerd, with policy controls
+	PYTHON=$(PYTHON) scripts/ts-runtime-gate.sh
 
 deny: ## cargo-deny: licenses, bans, sources, advisories
 	$(CARGO) deny --locked check

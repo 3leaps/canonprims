@@ -1,5 +1,5 @@
 0b4badbeed1f0197570e44be4642b50ad94c48207f6b00bb03d6eccbd77248aa  .github/actions/make-check/action.yml
-9fb74da5efe54967437a9fc05a2c490452b09476787443da30d76e3e6280b944  .github/workflows/ci.yml
+f23bc0d04d7a25e0289df9e06fa8e4265e582b68a04ae0ff9852142b9b6e6adb  .github/workflows/ci.yml
 f5023cecf0c1b0fdc45cb280eac8ae75866bac1a5a42157a6d7fdbc24ac31728  .github/workflows/crates-verify.yml
 1d3a61d7220dfbcd86f40ce02749c90579732f9d2c278335bd44103e77b42d9e  .github/workflows/registry-publish.yml
 fbd31eacf23b2ceddbe0dbc39be993bbea54d68c06d87ecdd6f137eaae94b1b9  .github/workflows/release.yml

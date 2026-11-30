@@ -9,7 +9,24 @@ input.
 
 It runs in Node.js (20 and later), Deno, Bun, browsers (including pages with
 a strict Content Security Policy, since nothing is compiled or evaluated at
-load time) and edge isolates. Node.js, Deno and Bun are tested.
+load time) and edge isolates.
+
+Where it is tested, on every change, against the same conformance corpus as
+the Rust, Go and Python implementations:
+
+- Node.js 20 and 22, Deno and Bun: every corpus case agrees with Node.js.
+- Headless Chrome, on a page served with
+  `Content-Security-Policy: default-src 'none'; script-src 'self'` (no
+  `'unsafe-eval'`, no `'wasm-unsafe-eval'`): the package loads and every
+  corpus case agrees with Node.js.
+- workerd (a pinned release, with Node.js compatibility turned off): the
+  package loads and every corpus case agrees with Node.js.
+
+Each restricted environment also proves on every run that it enforces its
+policy: compiling WebAssembly and evaluating a string are refused there, a
+Node.js module is unavailable in workerd, and WebAssembly does compile on a
+second page that allows `'wasm-unsafe-eval'`. Results from workerd are
+results from that workerd release, not a statement about any hosted service.
 
 ```ts
 import { canonicalize, check, digest, limits, schemeInfo } from "@3leaps/canonprims";

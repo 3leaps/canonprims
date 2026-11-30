@@ -265,6 +265,32 @@ jobs:
           TS_CHECK_KEEP="$RUNNER_TEMP/npm" scripts/ts-check.sh
           ls "$RUNNER_TEMP/npm"
 
+  typescript-runtimes:
+    # The TypeScript package outside Node (scripts/ts-runtime-gate.sh): a
+    # headless Chrome page under `default-src 'none'; script-src 'self'`, a
+    # page adding only 'wasm-unsafe-eval', and the pinned workerd release.
+    # Each must agree with Node on every corpus case, and each environment's
+    # negative and positive controls must give their expected results.
+    name: typescript runtimes (browser CSP, workerd)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install Node
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+
+      - name: Runtime gate
+        run: make ts-runtime-gate
+
   workflow-lint:
     name: workflow-lint
     runs-on: ubuntu-latest
