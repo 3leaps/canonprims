@@ -34,4 +34,4 @@ __pycache__/
 /bindings/typescript/target
 /bindings/typescript/node_modules
 /bindings/typescript/dist
-/bindings/typescript/ts/wasm.ts
+/bindings/typescript/ts/version.ts

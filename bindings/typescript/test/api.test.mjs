@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
-// The TypeScript surface: inputs, limits, refusals and the module's isolation.
+// The TypeScript surface: inputs, limits and refusals.
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
@@ -81,7 +81,7 @@ test("negative limits behave as 0", () => {
   assert.equal(code(() => canonprims.canonicalize("[]", limits({ maxDepth: -1 }))), "too_deep");
 });
 
-test("an input over maxBytes is refused before the module sees it", () => {
+test("an input over maxBytes is refused with offset maxBytes", () => {
   for (const [data, max] of [["12345", 4], ["[1]", 0], ["{}", -1]]) {
     for (const verb of [canonprims.canonicalize, canonprims.check, canonprims.digest]) {
       try {
@@ -89,7 +89,7 @@ test("an input over maxBytes is refused before the module sees it", () => {
         assert.fail("accepted an oversized input");
       } catch (e) {
         assert.ok(e instanceof Refusal);
-        // Same code and offset as the module (and Rust, Go and Python).
+        // Same code and offset as Rust, Go and Python.
         assert.deepEqual([e.code, e.offset], ["too_large", Math.max(max, 0)]);
       }
     }
@@ -100,6 +100,8 @@ test("an input over maxBytes is refused before the module sees it", () => {
 
 test("huge limits behave as the maximum", () => {
   assert.equal(dec(canonprims.canonicalize("[1]", limits({ maxDepth: 2 ** 53 - 1, maxBytes: 2 ** 40 }))), "[1]");
+  // Above Number.MAX_SAFE_INTEGER (still an integer number): the maximum.
+  assert.equal(dec(canonprims.canonicalize("[1]", limits({ maxDepth: 2 ** 60, maxStringBytes: Number.MAX_VALUE }))), "[1]");
 });
 
 test("refusals are typed", () => {
@@ -141,7 +143,7 @@ test("results are copies; the input is never written", () => {
   assert.deepEqual(input, before);
 });
 
-test("a large input grows memory without corrupting later calls", () => {
+test("a large input, then a small one", () => {
   const big = '"' + "a".repeat(4 * 1024 * 1024) + '"';
   assert.equal(canonprims.canonicalize(big, L).length, big.length);
   assert.equal(dec(canonprims.canonicalize('{"b":1,"a":2}', L)), '{"a":2,"b":1}');

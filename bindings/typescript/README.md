@@ -1,13 +1,15 @@
 # @3leaps/canonprims
 
-RFC 8785 JSON canonicalization over a strict I-JSON loader: a binding over the
-Rust `canonprims-json` crate, compiled to one WebAssembly module with no
-imports. It passes the same `canonical-json/v0` conformance corpus as the
-Rust, Go and Python implementations. No runtime dependencies.
+RFC 8785 JSON canonicalization over a strict I-JSON loader, implemented in
+plain TypeScript. It has no dependencies, no WebAssembly and no Node-only
+imports, and it uses only `TextEncoder` and `TextDecoder` from its runtime. It
+passes the same `canonical-json/v0` conformance corpus as the Rust, Go and
+Python implementations, and agrees with Rust byte for byte on generated
+input.
 
-Tested on Node.js 20 and 22. The package uses only `WebAssembly`,
-`TextEncoder`, `TextDecoder` and `atob`, so it is expected to work on Deno,
-Bun and in browsers, but those are not yet tested.
+It runs in Node.js (20 and later), Deno, Bun, browsers (including pages with
+a strict Content Security Policy, since nothing is compiled or evaluated at
+load time) and edge isolates. Node.js, Deno and Bun are tested.
 
 ```ts
 import { canonicalize, check, digest, limits, schemeInfo } from "@3leaps/canonprims";
@@ -19,12 +21,22 @@ check('{"a":2,"b":1}', l);        // returns, or throws Refusal
 schemeInfo();
 ```
 
-Input is a `Uint8Array` or any `ArrayBufferView` (read as its bytes); a string
-is encoded as UTF-8, and a string with an unpaired surrogate (no UTF-8 form) is
-a `TypeError`. An input longer than `maxBytes` is refused before it is copied
-into the module. An input with no canonical form throws `Refusal` with a
-normative `code` and an informative byte `offset`. Nothing is repaired. Limits
-follow the spec: a negative limit behaves as 0, and a limit above 2^32 - 1
-behaves as that maximum.
+Input is a `Uint8Array` or any `ArrayBufferView` (read as its bytes, never
+written); a string is encoded as UTF-8, and a string with an unpaired
+surrogate (no UTF-8 form) is a `TypeError`. An input with no canonical form
+throws `Refusal` with a normative `code` and an informative byte `offset`.
+Nothing is repaired. Limits follow the spec: a negative limit behaves as 0,
+and a limit above `Number.MAX_SAFE_INTEGER` behaves as that maximum.
+
+The parser is iterative, so raising `maxDepth` never exhausts the call
+stack. `digest` is synchronous: the package carries its own SHA-256
+(FIPS 180-4), since WebCrypto's is asynchronous.
+
+The composition helpers match the Rust and Go ones: `vector` and
+`vectorOfCanonical` (golden test vectors; `.json()` gives the canonical
+vector object), `canonicalizeNdjson` and `ndjsonElements` (a strict NDJSON
+prefix, optionally the first `head` lines), and `sortCanonicalSet`,
+`checkCanonicalSet` and `assembleCanonicalSet` (canonical sets, refused with
+`not_an_array` or `duplicate_set_element`).
 
 See the repository README and `docs/spec/jcs-rfc8785.md` for the scheme.
