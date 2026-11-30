@@ -200,7 +200,13 @@ want_corpus="$(cd "${work}/consumer" && node runtime-corpus.mjs)"
 want_ids="$("${python}" -I -c 'import json, sys
 for c in json.load(open(sys.argv[1], encoding="utf-8"))["cases"]:
     print(c["id"])' "${root}/conformance/canonical-json/v0/cases.json")"
-[ "$(printf '%s\n' "${want_corpus}" | cut -d" " -f1)" = "${want_ids}" ] || { echo "ts-check: the runtime corpus does not cover every case in order" >&2; exit 1; }
+# Compared as files, byte for byte (command substitution would drop a
+# trailing empty-id line).
+printf '%s\n' "${want_ids}" > "${work}/expected.ids"
+printf '%s\n' "${want_corpus}" | cut -d" " -f1 > "${work}/node.ids"
+(cd "${work}/consumer" && node runtime-corpus.mjs) | cut -d" " -f1 > "${work}/node-raw.ids"
+cmp -s "${work}/expected.ids" "${work}/node.ids" && cmp -s "${work}/expected.ids" "${work}/node-raw.ids" ||
+  { echo "ts-check: the runtime corpus does not cover every case in order" >&2; exit 1; }
 required=" ${TS_CHECK_RUNTIMES:-} "
 for runtime in ${TS_CHECK_RUNTIMES:-}; do
   case "${runtime}" in deno|bun) ;; *) echo "ts-check: unknown runtime in TS_CHECK_RUNTIMES: ${runtime}" >&2; exit 2 ;; esac

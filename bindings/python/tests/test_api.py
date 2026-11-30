@@ -356,5 +356,44 @@ class Api(unittest.TestCase):
         self.assertLess(peak, 1 << 20)
 
 
+    def test_prefix_of_any_buffer_shape(self):
+        # The bounded prefix equals the first n bytes of the buffer for every
+        # shape, stride and format, and a strided view with large contiguous
+        # native rows is copied only up to the prefix.
+        import ctypes
+
+        from canonprims import _prefix
+
+        class Item(ctypes.Structure):
+            _fields_ = [("a", ctypes.c_char * 7), ("b", ctypes.c_uint32)]
+
+        raw = bytes(range(256)) * 40
+        m = memoryview(bytearray(raw))
+        views = [m, m[::2], m[::-3], m[1::5], memoryview(bytearray(0))]
+        for fmt, size in (("H", 2), ("I", 4), ("Q", 8)):
+            c = m[: (len(m) // size) * size].cast(fmt)
+            d = memoryview(bytearray(c.tobytes())).cast(fmt, shape=[4, len(c) // 4])
+            views += [c, c[::2], c[::-1], d, d[::2], d[::-1]]
+        items = (Item * 50)()
+        for i in range(50):
+            items[i].a = bytes([i]) * 7
+            items[i].b = i
+        s = memoryview(items)
+        views += [s, s[::2], s[::-1]]
+        for v in views:
+            ref = v.tobytes()
+            for n in sorted({1, 2, 3, 5, 7, 8, 9, 11, 12, 13, 16, 25, 33, 100, 1000, max(len(ref) - 1, 1), len(ref), len(ref) + 1}):
+                self.assertEqual(_prefix(v, n), ref[:n], (v.format, v.shape, v.strides, n))
+        row = 8 << 20
+        wide = memoryview(bytearray(b"0\n" + b"x" * (4 * row - 2))).cast("B", shape=[4, row])[::2]
+        tracemalloc.start()
+        try:
+            self.assertEqual(canonprims.canonicalize_ndjson(wide, Limits(max_bytes=2), 1), b"[0]")
+            _, peak = tracemalloc.get_traced_memory()
+        finally:
+            tracemalloc.stop()
+        self.assertLess(peak, 1 << 20)
+
+
 if __name__ == "__main__":
     unittest.main()

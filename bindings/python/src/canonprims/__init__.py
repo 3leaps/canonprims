@@ -210,15 +210,43 @@ def _prefix(data: Input, n: int) -> bytes:
     with view:
         if view.nbytes <= n:
             return view.tobytes()
-        if view.c_contiguous:
-            with view.cast("B") as flat:
-                return flat[:n].tobytes()
-        # Strided: copy only the leading rows (along the first dimension)
-        # that cover the first n bytes in C order.
-        row = view.nbytes // view.shape[0]
-        with view[: -(-n // row)] as lead:
-            return lead.tobytes()[:n]
+        out = bytearray()
+        _take(view, n, out)
+        return bytes(out)
 
+
+def _take(view: memoryview, budget: int, out: bytearray) -> None:
+    """Append the first ``budget`` bytes of ``view`` (C order) to ``out``.
+
+    Whole leading rows (along the first dimension) or items are copied while
+    they fit, so at most ``budget`` bytes; the remainder comes from the next
+    row or item. That row or item is cut at the byte level when it is
+    C-contiguous and of a native format. Otherwise (a row that is itself
+    strided, or an item of a structured format) Python cannot address part of
+    it, and that one row or item is copied whole: the copy is then bounded by
+    ``budget`` plus one row or item, never by the input's length."""
+    if budget <= 0 or view.nbytes == 0:
+        return
+    if view.ndim == 0:
+        out += view.tobytes()[:budget]
+        return
+    unit = view.nbytes // view.shape[0]  # bytes per row (or per item, in 1-D)
+    whole = min(budget // unit, view.shape[0])
+    if whole:
+        with view[:whole] as lead:
+            out += lead.tobytes()
+        budget -= whole * unit
+    if budget <= 0 or whole >= view.shape[0]:
+        return
+    with view[whole : whole + 1] as part:
+        if part.c_contiguous:
+            try:
+                with part.cast("B") as flat:
+                    out += flat[:budget]
+                return
+            except TypeError:
+                pass
+        out += part.tobytes()[:budget]
 
 def _limits(limits: Limits) -> tuple[int, int, int, int]:
     if not isinstance(limits, Limits):
