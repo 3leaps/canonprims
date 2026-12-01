@@ -25,7 +25,12 @@
 #
 # Inputs reach every runtime as a generated ES module and results leave the
 # pages through the DOM (dumped by headless Chrome, one fresh browser profile
-# per document), so the policies under test stay exactly as written above.
+# per document). The violation evidence does not rely on the DOM, which page
+# script (the package included) can rewrite: each policy also names
+# report-uri /csp-report (a reporting directive that relaxes nothing), and
+# the reports Chrome itself sends there must be exactly the probes' on a
+# probe page, and only the page's own end-of-run canary on a package page
+# (bindings/typescript/runtime-gate/reports.mjs).
 #
 # Environment:
 #   RUNTIME_GATE_TARBALL      use this packed package instead of building one
@@ -149,7 +154,8 @@ elif [ -z "${chrome}" ]; then
   exit 1
 else
   cp "${assets}/index.html" "${assets}/page.mjs" "${assets}/probe.html" "${assets}/probe.mjs" "${assets}/probe-lib.mjs" "${site}/"
-  node "${assets}/server.mjs" "${site}" > "${work}/server.out" 2>&1 &
+  : > "${work}/csp-reports.ndjson"
+  node "${assets}/server.mjs" "${site}" "${work}/csp-reports.ndjson" > "${work}/server.out" 2>&1 &
   server_pid=$!
   port=""
   for _ in $(seq 1 100); do
@@ -181,6 +187,10 @@ open(sys.argv[2], "w", encoding="utf-8").write(html.unescape(m.group(1)))
 PY
       { echo "ts-runtime-gate: no report from ${path}" >&2; exit 1; }
     node "${assets}/check.mjs" "${kind}" "${work}/${kind}.json" "${work}/node.lines"
+    # The violation evidence: the reports Chrome itself sent for this
+    # document (exactly the probes' on a probe page; only the canary on a
+    # package page), which page script can neither suppress nor forge.
+    node "${assets}/reports.mjs" "${kind}" "${work}/csp-reports.ndjson"
   done
   echo "ts-runtime-gate: browser $("${chrome}" --version 2>/dev/null | head -1)" >&2
 fi

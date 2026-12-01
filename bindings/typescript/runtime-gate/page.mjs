@@ -5,6 +5,15 @@
 // agree with Node on every case, and cause no violation at all; the policy
 // itself is proven on the separate probe page. The report leaves through the
 // DOM (#result), dumped by headless Chrome.
+//
+// The DOM report is not the violation evidence: page script, the package
+// included, can rewrite it. Chrome's own CSP reports (server.mjs, judged by
+// reports.mjs) are. After everything else, the page compiles code from a
+// string once with the Function constructor it captured before importing
+// anything: a canary whose report must arrive, and be the only one, so a
+// report the package caused cannot be missed for lack of time.
+
+const CapturedFunction = Function;
 
 const violations = [];
 window.addEventListener(
@@ -45,6 +54,13 @@ run()
   })
   .finally(() => {
     setTimeout(() => {
-      document.getElementById("result").textContent = JSON.stringify(report);
+      const before = violations.slice();
+      try {
+        CapturedFunction("return 1");
+        report.canary = "not refused";
+      } catch (e) {
+        report.canary = e?.constructor?.name ?? "refused";
+      }
+      document.getElementById("result").textContent = JSON.stringify({ ...report, violations: before });
     }, 250);
   });

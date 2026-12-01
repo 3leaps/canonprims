@@ -12,7 +12,8 @@
 
 import { spawnSync } from "node:child_process";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
+import { pathToFileURL } from "node:url";
 
 const [checker, linesPath, workDir] = process.argv.slice(2);
 const lines = readFileSync(linesPath, "utf8").trimEnd().split("\n");
@@ -128,8 +129,64 @@ const run = ({ kind, what, report }, i, want) => {
 };
 good.forEach((c, i) => run(c, i, true));
 bad.forEach((c, i) => run(c, i, false));
+// Chrome's own CSP reports (reports.mjs). Each fixture holds every
+// document's valid reports, so the judge must pick out its document; each
+// invalid fixture changes exactly one property of the judged document's.
+const { judge, EXPECT } = await import(pathToFileURL(join(dirname(checker), "reports.mjs")).href);
+const origin = "http://127.0.0.1:1";
+const cspReport = (kind, blocked, src) => ({
+  "document-uri": origin + EXPECT[kind].doc,
+  "violated-directive": "script-src",
+  "effective-directive": "script-src",
+  "original-policy": EXPECT[kind].policy,
+  disposition: "enforce",
+  "blocked-uri": blocked,
+  "source-file": origin + src,
+  "line-number": 1,
+});
+const post = (report) => ({ contentType: "application/csp-report", body: JSON.stringify({ "csp-report": report }) });
+const validReports = (kind) => EXPECT[kind].want.map(([blocked, src]) => cspReport(kind, blocked, src));
+const everyone = () => Object.keys(EXPECT).flatMap((k) => validReports(k).map(post));
+const reportCases = [];
+for (const kind of Object.keys(EXPECT)) {
+  reportCases.push({ kind, what: "valid", entries: everyone(), want: true });
+  const others = Object.keys(EXPECT).filter((k) => k !== kind).flatMap((k) => validReports(k).map(post));
+  const mineVariant = (what, edit) => {
+    const mine = validReports(kind);
+    const result = edit(mine);
+    reportCases.push({ kind, what, entries: [...others, ...(result ?? mine).map((r) => (r && r.contentType ? r : post(r)))], want: false });
+  };
+  const prefix = EXPECT[kind].doc.split("/")[1];
+  mineVariant("a report missing", (m) => m.slice(1));
+  mineVariant("a report twice", (m) => [...m, m[0]]);
+  mineVariant("an extra report from the package", (m) => [...m, cspReport(kind, "eval", `/${prefix}/canonprims/index.js`)]);
+  mineVariant("an extra wasm-eval report", (m) => [...m, cspReport(kind, "wasm-eval", m[0]["source-file"].slice(origin.length))]);
+  mineVariant("wrong blocked-uri", (m) => { m[0]["blocked-uri"] = "inline"; });
+  mineVariant("wrong source file", (m) => { m[0]["source-file"] = `${origin}/${prefix}/canonprims/index.js`; });
+  mineVariant("wrong effective directive", (m) => { m[0]["effective-directive"] = "default-src"; });
+  mineVariant("wrong violated directive", (m) => { m[0]["violated-directive"] = "default-src"; });
+  mineVariant("report-only disposition", (m) => { m[0].disposition = "report"; });
+  mineVariant("policy without report-uri", (m) => { m[0]["original-policy"] = m[0]["original-policy"].replace("; report-uri /csp-report", ""); });
+  mineVariant("another policy", (m) => { m[0]["original-policy"] = "default-src 'none'; script-src 'self' 'unsafe-eval'; report-uri /csp-report"; });
+  mineVariant("reported for another document", (m) => { m[0]["document-uri"] = `${origin}/${prefix}/other.html`; });
+  mineVariant("a report sent as text/plain instead", (m) => [{ contentType: "text/plain", body: JSON.stringify({ "csp-report": m[0] }) }, ...m.slice(1)]);
+  mineVariant("a report that is not JSON", (m) => [...m, { contentType: "application/csp-report", body: "{" }]);
+  mineVariant("a report without csp-report", (m) => [...m, { contentType: "application/csp-report", body: "{}" }]);
+}
+let reportGood = 0;
+let reportBad = 0;
+for (const c of reportCases) {
+  const passed = judge(c.kind, c.entries).length === 0;
+  if (c.want) reportGood += 1;
+  else reportBad += 1;
+  if (passed !== c.want) wrong.push(`${c.want ? "refused a valid" : "accepted an invalid"} ${c.kind} CSP report set (${c.what})`);
+}
+
 if (wrong.length) {
   for (const w of wrong) console.error(`runtime-gate self-test: the checker ${w}`);
   process.exit(1);
 }
-console.error(`runtime-gate self-test: ${good.length} valid and ${bad.length} invalid synthetic reports judged correctly`);
+console.error(
+  `runtime-gate self-test: ${good.length} valid and ${bad.length} invalid synthetic reports, ` +
+    `${reportGood} valid and ${reportBad} invalid CSP report sets judged correctly`,
+);

@@ -10,7 +10,8 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 - `make ts-runtime-gate` (and a CI job) runs the TypeScript package in
   headless Chrome under `default-src 'none'; script-src 'self'` and in a
   pinned workerd release with Node.js compatibility off; every corpus case
-  must agree with Node.js, with no policy violation on the package's pages.
+  must agree with Node.js, with no policy violation on the package's pages
+  (judged from the CSP violation reports Chrome sends to the test server).
   Each environment's controls, run in pages and a worker that never load the
   package, must show it refuses WebAssembly compilation, string evaluation
   and (in workerd) `node:fs`, while WebAssembly compiles on a page that

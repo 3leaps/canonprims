@@ -28,7 +28,9 @@ cannot affect that evidence: compiling WebAssembly and evaluating a string
 are refused there, a Node.js module is unavailable in workerd, and
 WebAssembly does compile on a second page that allows `'wasm-unsafe-eval'`.
 On the package's own pages the package must cause no policy violation at
-all. Results from workerd are results from that workerd release, not a
+all. The browser's violation evidence is the CSP reports Chrome itself sends
+to the test server (the policy adds `report-uri`, which relaxes nothing),
+which page script can neither suppress nor forge. Results from workerd are results from that workerd release, not a
 statement about any hosted service.
 
 ```ts
