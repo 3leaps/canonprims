@@ -37,6 +37,11 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
   the universal wheel from 0.2.0 and still verify the five abi3 wheels of a
   published 0.1.x release. `scripts/build-wheel.sh`, the manylinux2014 images
   and the rustup-init pins are removed
+- The release workflow policy check (`scripts/release-workflow-permissions.py`)
+  compares every step of every job in the reviewed workflows with its reviewed
+  profile, so any changed or added step text is refused, however its shell
+  spells a command. Steps that name a container runtime literally are refused
+  with that reason; the only container remains the SBOM job's pinned image
 - Python and TypeScript expose the composition helpers: `vector`,
   `vector_of_canonical` / `vectorOfCanonical`, `canonicalize_ndjson` /
   `canonicalizeNdjson`, `sort_canonical_set` / `sortCanonicalSet`,

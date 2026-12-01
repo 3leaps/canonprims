@@ -95,8 +95,11 @@ VERIFY_OUTPUTS = {
 
 # What each reviewed workflow must contain beyond the shared rules: its
 # trigger definition, workflow-level env, container images, artifact boundary,
-# verify job outputs, and complete ordered step structure for verify and OIDC
-# publishing jobs.
+# verify job outputs, and the complete ordered steps of every job: the verify
+# job (verify_steps), the OIDC publishing jobs (oidc[...]["steps"]) and every
+# other job (jobs[...]). The steps are the reviewed copy of the workflow text,
+# compared exactly: any change to any step, however its shell spells it, is
+# an unreviewed step change.
 PROFILES = {
     "release.yml": {
         "trigger": {"push": {"tags": ["v*"]}},
@@ -161,6 +164,316 @@ PROFILES = {
                 "env": None,
             },
         ],
+        "jobs": {
+            "build-cli": [
+                {
+                    "uses": CHECKOUT_ACTION,
+                    "with": {
+                        "persist-credentials": False,
+                        "ref": "${{ needs.verify.outputs.commit }}",
+                    },
+                    "env": None,
+                },
+                {
+                    "env": {
+                        "GITHUB_TOKEN": "${{ github.token }}",
+                        "CANONPRIMS_RELEASE_TAG": "${{ github.ref_name }}",
+                        "CANONPRIMS_EXPECTED_TAG_OBJECT": "${{ needs.verify.outputs.object }}",
+                        "EXPECTED_COMMIT": "${{ needs.verify.outputs.commit }}",
+                    },
+                    "run": [
+                        "./scripts/release-restore-tag-ref.sh",
+                        'test "$(git rev-parse HEAD)" = "$EXPECTED_COMMIT"',
+                    ],
+                },
+                {
+                    "uses": RUST_TOOLCHAIN_ACTION,
+                    "with": {
+                        "toolchain": "${{ env.RUST_TOOLCHAIN }}",
+                    },
+                    "env": None,
+                },
+                {
+                    "env": {
+                        "TARGET": "${{ matrix.target }}",
+                    },
+                    "run": [
+                        "set -euo pipefail",
+                        "host=$(rustc -vV | awk '/^host:/{print $2}')",
+                        'test "$host" = "$TARGET"',
+                    ],
+                },
+                {
+                    "env": {
+                        "TARGET": "${{ matrix.target }}",
+                    },
+                    "run": [
+                        'cargo build --release --locked --target "$TARGET" -p canonprims-cli',
+                    ],
+                },
+                {
+                    "env": {
+                        "TARGET": "${{ matrix.target }}",
+                        "VERSION": "${{ needs.verify.outputs.version }}",
+                        "SUFFIX": "${{ matrix.artifact_suffix }}",
+                        "ARCHIVE": "${{ matrix.archive }}",
+                    },
+                    "run": [
+                        "set -euo pipefail",
+                        "mkdir -p dist/cli",
+                        "cp LICENSE-MIT LICENSE-APACHE dist/cli/",
+                        'if [ "$ARCHIVE" = "zip" ]; then',
+                        'cp "target/$TARGET/release/canonprims.exe" dist/cli/canonprims.exe',
+                        'powershell.exe -NoProfile -Command "Compress-Archive -Path dist/cli/* -DestinationPath canonprims-${VERSION}-${SUFFIX}.zip"',
+                        "else",
+                        'cp "target/$TARGET/release/canonprims" dist/cli/canonprims',
+                        'COPYFILE_DISABLE=1 tar -czf "canonprims-${VERSION}-${SUFFIX}.tar.gz" -C dist/cli .',
+                        "fi",
+                    ],
+                },
+                {
+                    "uses": UPLOAD_ARTIFACT_ACTION,
+                    "with": {
+                        "name": "cli-${{ matrix.artifact_suffix }}",
+                        "if-no-files-found": "error",
+                        "retention-days": 30,
+                        "path": "canonprims-${{ needs.verify.outputs.version }}-${{ matrix.artifact_suffix }}.${{ matrix.archive }}",
+                    },
+                    "env": None,
+                },
+            ],
+            "build-wheel": [
+                {
+                    "uses": CHECKOUT_ACTION,
+                    "with": {
+                        "persist-credentials": False,
+                        "ref": "${{ needs.verify.outputs.commit }}",
+                    },
+                    "env": None,
+                },
+                {
+                    "env": {
+                        "GITHUB_TOKEN": "${{ github.token }}",
+                        "CANONPRIMS_RELEASE_TAG": "${{ github.ref_name }}",
+                        "CANONPRIMS_EXPECTED_TAG_OBJECT": "${{ needs.verify.outputs.object }}",
+                        "EXPECTED_COMMIT": "${{ needs.verify.outputs.commit }}",
+                    },
+                    "run": [
+                        "./scripts/release-restore-tag-ref.sh",
+                        'test "$(git rev-parse HEAD)" = "$EXPECTED_COMMIT"',
+                    ],
+                },
+                {
+                    "uses": RUST_TOOLCHAIN_ACTION,
+                    "with": {
+                        "toolchain": "${{ env.RUST_TOOLCHAIN }}",
+                    },
+                    "env": None,
+                },
+                {
+                    "env": None,
+                    "run": [
+                        "set -euo pipefail",
+                        "python3 --version",
+                        "mkdir -p dist/wheel",
+                        'PYTHON_CHECK_KEEP="$PWD/dist/wheel" scripts/python-check.sh',
+                    ],
+                },
+                {
+                    "uses": UPLOAD_ARTIFACT_ACTION,
+                    "with": {
+                        "name": "wheel",
+                        "if-no-files-found": "error",
+                        "retention-days": 30,
+                        "path": "dist/wheel/*.whl",
+                    },
+                    "env": None,
+                },
+            ],
+            "build-npm": [
+                {
+                    "uses": CHECKOUT_ACTION,
+                    "with": {
+                        "persist-credentials": False,
+                        "ref": "${{ needs.verify.outputs.commit }}",
+                    },
+                    "env": None,
+                },
+                {
+                    "env": {
+                        "GITHUB_TOKEN": "${{ github.token }}",
+                        "CANONPRIMS_RELEASE_TAG": "${{ github.ref_name }}",
+                        "CANONPRIMS_EXPECTED_TAG_OBJECT": "${{ needs.verify.outputs.object }}",
+                        "EXPECTED_COMMIT": "${{ needs.verify.outputs.commit }}",
+                    },
+                    "run": [
+                        "./scripts/release-restore-tag-ref.sh",
+                        'test "$(git rev-parse HEAD)" = "$EXPECTED_COMMIT"',
+                    ],
+                },
+                {
+                    "uses": RUST_TOOLCHAIN_ACTION,
+                    "with": {
+                        "toolchain": "${{ env.RUST_TOOLCHAIN }}",
+                    },
+                    "env": None,
+                },
+                {
+                    "env": None,
+                    "run": [
+                        "set -euo pipefail",
+                        "node --version",
+                        "mkdir -p dist/npm",
+                        'TS_CHECK_KEEP="$PWD/dist/npm" scripts/ts-check.sh',
+                    ],
+                },
+                {
+                    "uses": UPLOAD_ARTIFACT_ACTION,
+                    "with": {
+                        "name": "npm",
+                        "if-no-files-found": "error",
+                        "retention-days": 30,
+                        "path": "dist/npm/*.tgz",
+                    },
+                    "env": None,
+                },
+            ],
+            "source": [
+                {
+                    "uses": CHECKOUT_ACTION,
+                    "with": {
+                        "persist-credentials": False,
+                        "ref": "${{ needs.verify.outputs.commit }}",
+                    },
+                    "env": None,
+                },
+                {
+                    "env": {
+                        "GITHUB_TOKEN": "${{ github.token }}",
+                        "CANONPRIMS_RELEASE_TAG": "${{ github.ref_name }}",
+                        "CANONPRIMS_EXPECTED_TAG_OBJECT": "${{ needs.verify.outputs.object }}",
+                        "EXPECTED_COMMIT": "${{ needs.verify.outputs.commit }}",
+                    },
+                    "run": [
+                        "./scripts/release-restore-tag-ref.sh",
+                        'test "$(git rev-parse HEAD)" = "$EXPECTED_COMMIT"',
+                    ],
+                },
+                {
+                    "env": {
+                        "VERSION": "${{ needs.verify.outputs.version }}",
+                        "COMMIT": "${{ needs.verify.outputs.commit }}",
+                    },
+                    "run": [
+                        "set -euo pipefail",
+                        "git --version",
+                        'git archive --format=tar.gz --prefix="canonprims-${VERSION}/" -o "canonprims-${VERSION}-src.tar.gz" "$COMMIT"',
+                    ],
+                },
+                {
+                    "uses": UPLOAD_ARTIFACT_ACTION,
+                    "with": {
+                        "name": "source",
+                        "if-no-files-found": "error",
+                        "retention-days": 30,
+                        "path": "canonprims-${{ needs.verify.outputs.version }}-src.tar.gz",
+                    },
+                    "env": None,
+                },
+            ],
+            "crate-check": [
+                {
+                    "uses": CHECKOUT_ACTION,
+                    "with": {
+                        "persist-credentials": False,
+                        "ref": "${{ needs.verify.outputs.commit }}",
+                    },
+                    "env": None,
+                },
+                {
+                    "env": {
+                        "GITHUB_TOKEN": "${{ github.token }}",
+                        "CANONPRIMS_RELEASE_TAG": "${{ github.ref_name }}",
+                        "CANONPRIMS_EXPECTED_TAG_OBJECT": "${{ needs.verify.outputs.object }}",
+                        "EXPECTED_COMMIT": "${{ needs.verify.outputs.commit }}",
+                    },
+                    "run": [
+                        "set -euo pipefail",
+                        "./scripts/release-restore-tag-ref.sh",
+                        'test "$(git rev-parse HEAD)" = "$EXPECTED_COMMIT"',
+                    ],
+                },
+                {
+                    "uses": RUST_TOOLCHAIN_ACTION,
+                    "with": {
+                        "toolchain": "${{ env.RUST_TOOLCHAIN }}",
+                    },
+                    "env": None,
+                },
+                {
+                    "env": {
+                        "CANONPRIMS_RELEASE_TAG": "${{ github.ref_name }}",
+                    },
+                    "run": [
+                        'scripts/ci-crate-verify.sh canonprims-core "$RUNNER_TEMP/crate-verification"',
+                    ],
+                },
+                {
+                    "uses": UPLOAD_ARTIFACT_ACTION,
+                    "with": {
+                        "name": "crate-canonprims-core",
+                        "if-no-files-found": "error",
+                        "retention-days": 30,
+                        "path": "${{ runner.temp }}/crate-verification/",
+                    },
+                    "env": None,
+                },
+            ],
+            "sbom": [
+                {
+                    "uses": CHECKOUT_ACTION,
+                    "with": {
+                        "persist-credentials": False,
+                        "ref": "${{ needs.verify.outputs.commit }}",
+                    },
+                    "env": None,
+                },
+                {
+                    "env": {
+                        "GITHUB_TOKEN": "${{ github.token }}",
+                        "CANONPRIMS_RELEASE_TAG": "${{ github.ref_name }}",
+                        "CANONPRIMS_EXPECTED_TAG_OBJECT": "${{ needs.verify.outputs.object }}",
+                        "EXPECTED_COMMIT": "${{ needs.verify.outputs.commit }}",
+                    },
+                    "run": [
+                        "./scripts/release-restore-tag-ref.sh",
+                        'test "$(git rev-parse HEAD)" = "$EXPECTED_COMMIT"',
+                    ],
+                },
+                {
+                    "env": {
+                        "VERSION": "${{ needs.verify.outputs.version }}",
+                        "COMMIT": "${{ needs.verify.outputs.commit }}",
+                    },
+                    "run": [
+                        "set -euo pipefail",
+                        "syft dir:. -o cyclonedx-json > sbom-raw.json",
+                        'lock="$(sha256sum Cargo.lock | cut -c1-64)"',
+                        'jq --arg lock "$lock" --arg commit "$COMMIT"   \'.metadata.properties = ((.metadata.properties // []) + [{name: "canonprims:cargo-lock-sha256", value: $lock}, {name: "canonprims:source-commit", value: $commit}])\'   sbom-raw.json > "sbom-${VERSION}.cdx.json"',
+                    ],
+                },
+                {
+                    "uses": UPLOAD_ARTIFACT_ACTION,
+                    "with": {
+                        "name": "sbom",
+                        "if-no-files-found": "error",
+                        "retention-days": 30,
+                        "path": "sbom-${{ needs.verify.outputs.version }}.cdx.json",
+                    },
+                    "env": None,
+                },
+            ],
+        },
     },
     "crates-verify.yml": {
         "trigger": {
@@ -177,6 +490,7 @@ PROFILES = {
         "verify_outputs": None,
         "images": [],
         "boundary": "scripts/ci-crate-verify.sh",
+        "jobs": {},
         "verify_steps": [
             {
                 "uses": CHECKOUT_ACTION,
@@ -268,6 +582,7 @@ PROFILES = {
         "verify_outputs": VERIFY_OUTPUTS,
         "images": [],
         "boundary": "./scripts/release-stage-published.sh",
+        "jobs": {},
         "verify_steps": [
             {
                 "uses": CHECKOUT_ACTION,
@@ -418,124 +733,26 @@ PROFILES = {
 SECRET = re.compile(r"(?i)\bsecrets\b|CARGO_REGISTRY_TOKEN|NODE_AUTH_TOKEN")
 # No step starts a container: the release workflow's only container is the
 # SBOM job's digest-pinned image (a job-level container, checked against the
-# profile's images). This rule explains refusals; it is not a shell
-# interpreter, and the workflow's digest pin (release-workflow-pin.py) is what
-# refuses any unreviewed change. It refuses a step whose shell code spells a
-# container runtime in these forms, after decoding ANSI-C quoting
-# ($'\144ocker', $'\x64ocker', $'\u0064ocker', truncated at a NUL as bash
-# does): with quotes, backslashes and expansion characters removed (d'o'cker,
-# \docker, /usr/bin/docker, "$(command -v docker)"); and with each
-# ${NAME<op>word} replaced by its word (do${X:-c}ker) and every other
-# expansion removed whole, so an expansion that can be empty joins the words
-# around it (do${PATH:+}cker, do$(:)cker, do``cker, do"$X"cker). Unquoted brace lists
-# and sequences ({d,x}ocker, do{c..c}ker) are refused outright.
+# profile's images). This rule refuses a step that names a container runtime
+# literally: the name as written, quoted or escaped in parts (d'o'cker,
+# \docker), or by path (/usr/bin/docker). It does not interpret the shell:
+# a name assembled at run time (an expansion, a substitution, a variable set
+# earlier) is refused because every step is compared exactly with its
+# reviewed profile, and the workflow's digest pin (release-workflow-pin.py)
+# refuses any unreviewed change at all.
 RUNTIME = re.compile(r"(?i)docker|podman|nerdctl|ctr\b|buildah|containerd|runc\b")
-ANSI_C = re.compile(r"\$'((?:[^'\\]|\\.)*)'", re.S)
-_SIMPLE_ESCAPES = {
-    "n": "\n", "t": "\t", "r": "\r", "a": "\a", "b": "\b", "e": "\x1b", "E": "\x1b",
-    "f": "\f", "v": "\v", "\\": "\\", "'": "'", '"': '"', "?": "?",
-}
 
 
-def _ansi_c(body):
-    """The text bash makes of the body of $'...'."""
-    out = []
-    i = 0
-    while i < len(body):
-        c = body[i]
-        if c != "\\" or i + 1 >= len(body):
-            out.append(c)
-            i += 1
-            continue
-        d = body[i + 1]
-        if d in _SIMPLE_ESCAPES:
-            out.append(_SIMPLE_ESCAPES[d])
-            i += 2
-        elif d in "xuU":
-            width = {"x": 2, "u": 4, "U": 8}[d]
-            h = re.match(r"[0-9A-Fa-f]{1,%d}" % width, body[i + 2 :])
-            if h:
-                v = int(h.group(), 16)
-                out.append(chr(v) if v < 0x110000 else "")
-                i += 2 + len(h.group())
-            else:
-                out.append("\\" + d)
-                i += 2
-        elif d in "01234567":
-            o = re.match(r"[0-7]{1,3}", body[i + 1 :])
-            out.append(chr(int(o.group(), 8) & 0xFF))
-            i += 1 + len(o.group())
-        elif d == "c" and i + 2 < len(body):
-            out.append(chr(ord(body[i + 2]) & 0x1F))
-            i += 3
-        else:
-            out.append("\\" + d)
-            i += 2
-    text = "".join(out)
-    return text.split("\0", 1)[0]
-
-
-def _with_expansion_words(code):
-    """The code with each ${NAME<op>word} replaced by its word (the text a
-    default, alternative or assignment expansion can supply) and every other
-    expansion removed whole."""
-    previous = None
-    while previous != code:
-        previous = code
-        code = re.sub(r"\$\{[A-Za-z_][A-Za-z0-9_]*(?::?[-=+?])([^{}]*)\}", r"\1", code)
-        code = re.sub(r"\$\{[^{}]*\}", "", code)
-        code = re.sub(r"\$\([^()]*\)", "", code)
-        code = re.sub(r"`[^`]*`", "", code)
-    return re.sub(r"\$(?:[A-Za-z_][A-Za-z0-9_]*|[0-9@*#?$!-])", "", code)
-
-
-def _unquoted_brace_list(code):
-    """True when unquoted text has a brace list or sequence such as {a,b} or
-    {a..b} (not ${...}). $'...' counts as quoted."""
-    quote = None
-    depth = 0
-    comma = False
-    i = 0
-    while i < len(code):
-        c = code[i]
-        if quote:
-            if c == "\\" and quote == '"':
-                i += 2
-                continue
-            if c == quote:
-                quote = None
-        elif c == "\\":
-            i += 2
-            continue
-        elif c in "'\"":
-            quote = c
-        elif c == "{" and (i == 0 or code[i - 1] != "$"):
-            depth += 1
-            comma = False
-        elif c == "}" and depth:
-            depth -= 1
-            if comma:
-                return True
-        elif c == "," and depth:
-            comma = True
-        elif c == "." and depth and code[i + 1 : i + 2] == ".":
-            comma = True
-        elif c in " \t\n" and depth:
-            depth = 0
-            comma = False
-        i += 1
-    return False
+def names_runtime(text):
+    """True when text names a container runtime literally (quotes and
+    backslashes removed)."""
+    return RUNTIME.search(re.sub(r"[\\'\"]", "", text)) is not None
 
 
 def container_run(code):
-    """Fail if a step's shell code can spell a container runtime."""
-    decoded = ANSI_C.sub(lambda m: _ansi_c(m.group(1)), code)
-    kept = re.sub(r"[\\'\"$`{}()]", "", decoded)
-    worded = re.sub(r"[\\'\"]", "", _with_expansion_words(decoded))
-    if RUNTIME.search(kept) or RUNTIME.search(worded):
+    """Fail if a step's shell code names a container runtime literally."""
+    if names_runtime(code):
         fail("a step must not start a container")
-    if _unquoted_brace_list(code):
-        fail("a step must not use brace expansion")
 
 
 def fail(reason):
@@ -760,7 +977,7 @@ def check_data(data, profile):
                 fail("workflow release creation or publication")
             container_run(shell_code(step.get("run", "")))
             for value in strings({k: v for k, v in step.items() if k != "run"}):
-                if RUNTIME.search(re.sub(r"[\\'\"$`{}()]", "", value)):
+                if names_runtime(value):
                     fail("a step must not start a container")
         if checkout_count != 1:
             fail(f"{name}: job must have exactly one checkout step")
@@ -782,6 +999,14 @@ def check_data(data, profile):
     actual_verify_steps = [canonical_step(s, "verify") for s in (jobs["verify"].get("steps") or [])]
     if actual_verify_steps != profile["verify_steps"]:
         fail("verify: verification steps differ from reviewed profile")
+    if set(jobs) != {"verify"} | set(oidc_specs) | set(profile["jobs"]):
+        fail("workflow job set differs from reviewed profile")
+    for job_name, reviewed_steps in profile["jobs"].items():
+        job = jobs[job_name]
+        actual_steps = [{"uses": job["uses"]}] if "uses" in job else []
+        actual_steps += [canonical_step(s, job_name) for s in (job.get("steps") or [])]
+        if actual_steps != reviewed_steps:
+            fail(f"{job_name}: steps differ from reviewed profile")
     # Backstops: the exact verify-step comparison above refuses any change
     # these rules can see, while the reviewed profiles carry the commands,
     # the boundary and the registry-stage upload.
@@ -1053,25 +1278,34 @@ def mutations(text):
         sub(run, run + "          d'o'cker run --rm alpine\n"),
         sub(run, run + "          podman run --rm alpine\n"),
         sub(run, run + "          \"$(command -v docker)\" run --rm alpine\n"),
-        # Spellings that expand to the runtime's name: an empty expansion
-        # between its letters, ANSI-C quoting, brace expansion.
-        (sub(wheel_run, wheel_run + "          do${PATH:+}cker run --rm alpine true\n"), "a step must not start a container"),
-        (sub(wheel_run, wheel_run + "          do$(:)cker run --rm alpine true\n"), "a step must not start a container"),
-        (sub(wheel_run, wheel_run + "          do``cker run --rm alpine true\n"), "a step must not start a container"),
-        (sub(wheel_run, wheel_run + "          do\"$X\"cker run --rm alpine true\n"), "a step must not start a container"),
-        (sub(wheel_run, wheel_run + "          $'\\144ocker' run --rm alpine true\n"), "a step must not start a container"),
-        (sub(wheel_run, wheel_run + "          $'\\x64ocker' run --rm alpine true\n"), "a step must not start a container"),
-        (sub(wheel_run, wheel_run + "          $'\\u0064ocker' run --rm alpine true\n"), "a step must not start a container"),
-        (sub(wheel_run, wheel_run + "          {d,x}ocker run --rm alpine true\n"), "a step must not use brace expansion"),
-        (sub(wheel_run, wheel_run + "          po$(true)dman run --rm alpine true\n"), "a step must not start a container"),
-        (sub(wheel_run, wheel_run + "          do{c..c}ker run --rm alpine true\n"), "a step must not use brace expansion"),
+        # A runtime named literally is refused by the container rule; one
+        # assembled by the shell (expansions, substitutions, ANSI-C quoting,
+        # brace expansion, a variable set earlier) by the step's exact
+        # reviewed profile.
         (sub(wheel_run, wheel_run + "          \"$(command -v docker)\" run --rm alpine true\n"), "a step must not start a container"),
         (sub(wheel_run, wheel_run + "          d'o'cker run --rm alpine true\n"), "a step must not start a container"),
         (sub(wheel_run, wheel_run + "          /usr/bin/podman run --rm alpine true\n"), "a step must not start a container"),
-        (sub(wheel_run, wheel_run + "          do${__UNSET:-c}ker run --rm alpine true\n"), "a step must not start a container"),
-        (sub(wheel_run, wheel_run + "          do${__UNSET-c}ker run --rm alpine true\n"), "a step must not start a container"),
-        (sub(wheel_run, wheel_run + "          $'do\\0ignored'cker run --rm alpine true\n"), "a step must not start a container"),
-        (sub(wheel_run, wheel_run + "          $'do\\x00x'cker run --rm alpine true\n"), "a step must not start a container"),
+        (sub(wheel_run, wheel_run + "          \\docker run --rm alpine true\n"), "a step must not start a container"),
+        (sub(wheel_run, wheel_run + "          do${PATH:+}cker run --rm alpine true\n"), "build-wheel: steps differ from reviewed profile"),
+        (sub(wheel_run, wheel_run + "          do${PATH:+cker} run --rm alpine true\n"), "build-wheel: steps differ from reviewed profile"),
+        (sub(wheel_run, wheel_run + "          do$(:)cker run --rm alpine true\n"), "build-wheel: steps differ from reviewed profile"),
+        (sub(wheel_run, wheel_run + "          do``cker run --rm alpine true\n"), "build-wheel: steps differ from reviewed profile"),
+        (sub(wheel_run, wheel_run + "          do\"$X\"cker run --rm alpine true\n"), "build-wheel: steps differ from reviewed profile"),
+        (sub(wheel_run, wheel_run + "          $'\\144ocker' run --rm alpine true\n"), "build-wheel: steps differ from reviewed profile"),
+        (sub(wheel_run, wheel_run + "          $'\\x64ocker' run --rm alpine true\n"), "build-wheel: steps differ from reviewed profile"),
+        (sub(wheel_run, wheel_run + "          $'\\u0064ocker' run --rm alpine true\n"), "build-wheel: steps differ from reviewed profile"),
+        (sub(wheel_run, wheel_run + "          {d,x}ocker run --rm alpine true\n"), "build-wheel: steps differ from reviewed profile"),
+        (sub(wheel_run, wheel_run + "          do{c..c}ker run --rm alpine true\n"), "build-wheel: steps differ from reviewed profile"),
+        (sub(wheel_run, wheel_run + "          po$(true)dman run --rm alpine true\n"), "build-wheel: steps differ from reviewed profile"),
+        (sub(wheel_run, wheel_run + "          do${__UNSET:-c}ker run --rm alpine true\n"), "build-wheel: steps differ from reviewed profile"),
+        (sub(wheel_run, wheel_run + "          do${__UNSET-c}ker run --rm alpine true\n"), "build-wheel: steps differ from reviewed profile"),
+        (sub(wheel_run, wheel_run + "          $'do\\0ignored'cker run --rm alpine true\n"), "build-wheel: steps differ from reviewed profile"),
+        (sub(wheel_run, wheel_run + "          $'do\\x00x'cker run --rm alpine true\n"), "build-wheel: steps differ from reviewed profile"),
+        (sub(wheel_run, wheel_run + "          do${NOSUCHVAR:+x}cker run --rm alpine true\n"), "build-wheel: steps differ from reviewed profile"),
+        (sub(wheel_run, wheel_run + "          do${NOSUCHVAR+x}cker run --rm alpine true\n"), "build-wheel: steps differ from reviewed profile"),
+        (sub(wheel_run, wheel_run + "          do${PATH:+c}${NOSUCHVAR:+x}ker run --rm alpine true\n"), "build-wheel: steps differ from reviewed profile"),
+        (sub(wheel_run, wheel_run + "          do$(printf cker) run --rm alpine true\n"), "build-wheel: steps differ from reviewed profile"),
+        (sub(wheel_run, wheel_run + "          x=doc; ${x}ker run --rm alpine true\n"), "build-wheel: steps differ from reviewed profile"),
         sub(checkout, "      - run: /usr/bin/docker run alpine\n" + checkout),
         # Decoded escapes, flow-style container, other gh writes.
         sub(first_runs_on, first_runs_on + '    env:\n      "CARGO_REGISTRY_TO\\u004bEN": "${{ secrets[\'X\'] }}"\n'),
@@ -1154,6 +1388,19 @@ def rule_mutations(parsed, name):
     case("workflow release creation or publication", lambda doc: append_run(doc, "gh release create v1\n"))
     case("a step must not start a container", lambda doc: steps(doc)[0].update({"name": "docker run x"}))
     case("job must have exactly one checkout step", lambda doc: steps(doc).__setitem__(0, {"name": "Checkout", "run": "true"}))
+    # Every other job is compared exactly with its reviewed steps: a harmless
+    # extra line in any of its run steps is an unreviewed step change.
+    for job_name in PROFILES[name]["jobs"]:
+        def extra_line(doc, job_name=job_name):
+            for step in doc["jobs"][job_name]["steps"]:
+                if "run" in step:
+                    step["run"] = step["run"].rstrip("\n") + "\ntrue\n"
+                    return
+            raise AssertionError(f"{job_name} has no run step")
+        case(f"{job_name}: steps differ from reviewed profile", extra_line)
+    if PROFILES[name]["jobs"]:
+        case("workflow job set differs from reviewed profile",
+             lambda doc: doc["jobs"].update({"extra": copy.deepcopy(doc["jobs"][next(iter(PROFILES[name]["jobs"]))])}))
     return cases
 
 
@@ -1177,31 +1424,7 @@ def main():
         run_mutations(cases, text, parsed, profile)
         rules = rule_mutations(parsed, name)
         run_mutations(rules, text, parsed, profile)
-        if name == "release.yml":
-            run_positive_controls(text, profile)
         print(f"[ok] {name}: {len(cases)} mutations and {len(rules)} rule controls refused")
-
-
-def run_positive_controls(text, profile):
-    """Legitimate step code the container rule must accept: quoted braces and
-    ANSI-C quoted braces (jq filters), ${VAR} paths, $(...) captures and
-    parameter defaults that spell nothing."""
-    wheel_run = '          PYTHON_CHECK_KEEP="$PWD/dist/wheel" scripts/python-check.sh\n'
-    if wheel_run not in text:
-        fail("positive control anchor not found")
-    for line in (
-        "jq '{a,b}' file.json",
-        "jq $'{a,b}' file.json",
-        'jq -r ".x | {a, b}" file.json',
-        'ls "${RUNNER_TEMP}/dist"',
-        'out="$(date -u +%s)"',
-        'echo "${MODE:-release}"',
-        "echo $'line\\n'",
-    ):
-        try:
-            check(text.replace(wheel_run, wheel_run + "          " + line + "\n", 1), profile)
-        except ValueError as error:
-            fail(f"positive control refused: {line!r}: {error}")
 
 
 def run_mutations(cases, text, parsed, profile):
