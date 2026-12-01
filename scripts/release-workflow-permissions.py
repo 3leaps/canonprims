@@ -418,13 +418,17 @@ PROFILES = {
 SECRET = re.compile(r"(?i)\bsecrets\b|CARGO_REGISTRY_TOKEN|NODE_AUTH_TOKEN")
 # No step starts a container: the release workflow's only container is the
 # SBOM job's digest-pinned image (a job-level container, checked against the
-# profile's images). A step whose shell code can spell a container runtime is
-# refused. The code is read twice, after decoding ANSI-C quoting ($'\144ocker',
-# $'\x64ocker'): once with quotes, backslashes and expansion characters removed
-# (d'o'cker, \docker, /usr/bin/docker, "$(command -v docker)"), and once with
-# every expansion removed whole, so an expansion that can be empty joins the
-# words around it (do${PATH:+}cker, do$(:)cker, do``cker, do"$X"cker). Unquoted
-# brace expansion ({d,x}ocker) is refused outright.
+# profile's images). This rule explains refusals; it is not a shell
+# interpreter, and the workflow's digest pin (release-workflow-pin.py) is what
+# refuses any unreviewed change. It refuses a step whose shell code spells a
+# container runtime in these forms, after decoding ANSI-C quoting
+# ($'\144ocker', $'\x64ocker', $'\u0064ocker', truncated at a NUL as bash
+# does): with quotes, backslashes and expansion characters removed (d'o'cker,
+# \docker, /usr/bin/docker, "$(command -v docker)"); and with each
+# ${NAME<op>word} replaced by its word (do${X:-c}ker) and every other
+# expansion removed whole, so an expansion that can be empty joins the words
+# around it (do${PATH:+}cker, do$(:)cker, do``cker, do"$X"cker). Unquoted brace lists
+# and sequences ({d,x}ocker, do{c..c}ker) are refused outright.
 RUNTIME = re.compile(r"(?i)docker|podman|nerdctl|ctr\b|buildah|containerd|runc\b")
 ANSI_C = re.compile(r"\$'((?:[^'\\]|\\.)*)'", re.S)
 _SIMPLE_ESCAPES = {
@@ -467,22 +471,27 @@ def _ansi_c(body):
         else:
             out.append("\\" + d)
             i += 2
-    return "".join(out)
+    text = "".join(out)
+    return text.split("\0", 1)[0]
 
 
-def _without_expansions(code):
-    """The code with every expansion removed whole (innermost first)."""
+def _with_expansion_words(code):
+    """The code with each ${NAME<op>word} replaced by its word (the text a
+    default, alternative or assignment expansion can supply) and every other
+    expansion removed whole."""
     previous = None
     while previous != code:
         previous = code
+        code = re.sub(r"\$\{[A-Za-z_][A-Za-z0-9_]*(?::?[-=+?])([^{}]*)\}", r"\1", code)
+        code = re.sub(r"\$\{[^{}]*\}", "", code)
         code = re.sub(r"\$\([^()]*\)", "", code)
         code = re.sub(r"`[^`]*`", "", code)
-        code = re.sub(r"\$\{[^{}]*\}", "", code)
     return re.sub(r"\$(?:[A-Za-z_][A-Za-z0-9_]*|[0-9@*#?$!-])", "", code)
 
 
 def _unquoted_brace_list(code):
-    """True when unquoted text has a brace list such as {a,b} (not ${...})."""
+    """True when unquoted text has a brace list or sequence such as {a,b} or
+    {a..b} (not ${...}). $'...' counts as quoted."""
     quote = None
     depth = 0
     comma = False
@@ -509,6 +518,8 @@ def _unquoted_brace_list(code):
                 return True
         elif c == "," and depth:
             comma = True
+        elif c == "." and depth and code[i + 1 : i + 2] == ".":
+            comma = True
         elif c in " \t\n" and depth:
             depth = 0
             comma = False
@@ -520,10 +531,10 @@ def container_run(code):
     """Fail if a step's shell code can spell a container runtime."""
     decoded = ANSI_C.sub(lambda m: _ansi_c(m.group(1)), code)
     kept = re.sub(r"[\\'\"$`{}()]", "", decoded)
-    spliced = re.sub(r"[\\'\"]", "", _without_expansions(decoded))
-    if RUNTIME.search(kept) or RUNTIME.search(spliced):
+    worded = re.sub(r"[\\'\"]", "", _with_expansion_words(decoded))
+    if RUNTIME.search(kept) or RUNTIME.search(worded):
         fail("a step must not start a container")
-    if _unquoted_brace_list(decoded):
+    if _unquoted_brace_list(code):
         fail("a step must not use brace expansion")
 
 
@@ -1053,6 +1064,14 @@ def mutations(text):
         (sub(wheel_run, wheel_run + "          $'\\u0064ocker' run --rm alpine true\n"), "a step must not start a container"),
         (sub(wheel_run, wheel_run + "          {d,x}ocker run --rm alpine true\n"), "a step must not use brace expansion"),
         (sub(wheel_run, wheel_run + "          po$(true)dman run --rm alpine true\n"), "a step must not start a container"),
+        (sub(wheel_run, wheel_run + "          do{c..c}ker run --rm alpine true\n"), "a step must not use brace expansion"),
+        (sub(wheel_run, wheel_run + "          \"$(command -v docker)\" run --rm alpine true\n"), "a step must not start a container"),
+        (sub(wheel_run, wheel_run + "          d'o'cker run --rm alpine true\n"), "a step must not start a container"),
+        (sub(wheel_run, wheel_run + "          /usr/bin/podman run --rm alpine true\n"), "a step must not start a container"),
+        (sub(wheel_run, wheel_run + "          do${__UNSET:-c}ker run --rm alpine true\n"), "a step must not start a container"),
+        (sub(wheel_run, wheel_run + "          do${__UNSET-c}ker run --rm alpine true\n"), "a step must not start a container"),
+        (sub(wheel_run, wheel_run + "          $'do\\0ignored'cker run --rm alpine true\n"), "a step must not start a container"),
+        (sub(wheel_run, wheel_run + "          $'do\\x00x'cker run --rm alpine true\n"), "a step must not start a container"),
         sub(checkout, "      - run: /usr/bin/docker run alpine\n" + checkout),
         # Decoded escapes, flow-style container, other gh writes.
         sub(first_runs_on, first_runs_on + '    env:\n      "CARGO_REGISTRY_TO\\u004bEN": "${{ secrets[\'X\'] }}"\n'),
@@ -1158,7 +1177,31 @@ def main():
         run_mutations(cases, text, parsed, profile)
         rules = rule_mutations(parsed, name)
         run_mutations(rules, text, parsed, profile)
+        if name == "release.yml":
+            run_positive_controls(text, profile)
         print(f"[ok] {name}: {len(cases)} mutations and {len(rules)} rule controls refused")
+
+
+def run_positive_controls(text, profile):
+    """Legitimate step code the container rule must accept: quoted braces and
+    ANSI-C quoted braces (jq filters), ${VAR} paths, $(...) captures and
+    parameter defaults that spell nothing."""
+    wheel_run = '          PYTHON_CHECK_KEEP="$PWD/dist/wheel" scripts/python-check.sh\n'
+    if wheel_run not in text:
+        fail("positive control anchor not found")
+    for line in (
+        "jq '{a,b}' file.json",
+        "jq $'{a,b}' file.json",
+        'jq -r ".x | {a, b}" file.json',
+        'ls "${RUNNER_TEMP}/dist"',
+        'out="$(date -u +%s)"',
+        'echo "${MODE:-release}"',
+        "echo $'line\\n'",
+    ):
+        try:
+            check(text.replace(wheel_run, wheel_run + "          " + line + "\n", 1), profile)
+        except ValueError as error:
+            fail(f"positive control refused: {line!r}: {error}")
 
 
 def run_mutations(cases, text, parsed, profile):
