@@ -23,10 +23,13 @@ the Rust, Go and Python implementations:
   package loads and every corpus case agrees with Node.js.
 
 Each restricted environment also proves on every run that it enforces its
-policy: compiling WebAssembly and evaluating a string are refused there, a
-Node.js module is unavailable in workerd, and WebAssembly does compile on a
-second page that allows `'wasm-unsafe-eval'`. Results from workerd are
-results from that workerd release, not a statement about any hosted service.
+policy, in a page or worker that never loads the package, so the package
+cannot affect that evidence: compiling WebAssembly and evaluating a string
+are refused there, a Node.js module is unavailable in workerd, and
+WebAssembly does compile on a second page that allows `'wasm-unsafe-eval'`.
+On the package's own pages the package must cause no policy violation at
+all. Results from workerd are results from that workerd release, not a
+statement about any hosted service.
 
 ```ts
 import { canonicalize, check, digest, limits, schemeInfo } from "@3leaps/canonprims";

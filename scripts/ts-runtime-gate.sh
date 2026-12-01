@@ -10,17 +10,22 @@
 #    compatibility turned off (`no_nodejs_compat`; the pinned compatibility
 #    date otherwise implies it and provides node:fs).
 #
-# Each environment proves it enforces its policy on every run. Negative
-# controls must be refused for the expected reason: on the pages, a
-# securitypolicyviolation event for script-src naming 'wasm-eval' or 'eval';
-# in workerd, the isolate's refusal to generate code, and a missing node:fs.
-# Positive controls must succeed: a dependency-free module loads everywhere,
-# and WebAssembly compiles on the 'wasm-unsafe-eval' page. Any control with
+# Each environment proves it enforces its policy on every run, in a document
+# or worker that never loads canonprims (so the package cannot change that
+# evidence): a probe page per policy, and a probe worker. Negative controls
+# must be refused for the expected reason: on the probe pages, EvalError and
+# CompileError each with exactly one securitypolicyviolation for script-src
+# naming 'eval' or 'wasm-eval'; in the probe worker, the isolate's own errors
+# for code generation, and a missing node:fs. Positive controls must succeed:
+# a dependency-free module loads everywhere, and WebAssembly compiles on the
+# 'wasm-unsafe-eval' probe page. The package runs separately, in a package
+# page per policy (it must cause no violation at all) and a package worker,
+# and must agree with Node on every corpus case. Any control or report with
 # the wrong result fails the gate (bindings/typescript/runtime-gate/check.mjs).
 #
 # Inputs reach every runtime as a generated ES module and results leave the
-# pages through the DOM (dumped by headless Chrome), so the policies under
-# test stay exactly as written above.
+# pages through the DOM (dumped by headless Chrome, one fresh browser profile
+# per document), so the policies under test stay exactly as written above.
 #
 # Environment:
 #   RUNTIME_GATE_TARBALL      use this packed package instead of building one
@@ -40,8 +45,9 @@ work="$(mktemp -d "${TMPDIR:-/tmp}/canonprims-rtgate.XXXXXX")"
 server_pid=""
 workerd_pid=""
 cleanup() {
-  [ -z "${server_pid}" ] || kill "${server_pid}" 2>/dev/null || true
-  [ -z "${workerd_pid}" ] || kill "${workerd_pid}" 2>/dev/null || true
+  # wait reaps each child, so the shell prints no job-termination notice.
+  [ -z "${server_pid}" ] || { kill "${server_pid}" 2>/dev/null; wait "${server_pid}" 2>/dev/null; } || true
+  [ -z "${workerd_pid}" ] || { kill "${workerd_pid}" 2>/dev/null; wait "${workerd_pid}" 2>/dev/null; } || true
   rm -rf "${work}"
 }
 trap cleanup EXIT
@@ -111,33 +117,55 @@ cmp -s "${work}/expected.ids" "${work}/node.ids" || {
   exit 1
 }
 count="$(wc -l < "${work}/expected.ids" | tr -d ' ')"
-# The checker itself: a synthetic valid report for each page passes, and the
-# same report with one more violation of a probed kind (the package trying
-# the same thing and catching the error) fails. Runs with or without a browser.
+# The checker itself, on synthetic reports (with or without a browser): a
+# valid report of each kind passes; a probe report that lacks a violation or
+# has an extra one, or whose refusal has the wrong error class or message,
+# fails; a package page report with any violation, or wrong lines, fails.
 node -e '
 const fs = require("node:fs");
 const lines = fs.readFileSync(process.argv[1], "utf8").trimEnd().split("\n");
-const v = (uri) => ({ effectiveDirective: "script-src", violatedDirective: "script-src", blockedURI: uri, disposition: "enforce" });
-const base = (kind) => ({ trivial: "ran", load: "ok", lines, eval: { ok: false, error: "EvalError" },
-  wasm: kind === "strict" ? { ok: false, error: "CompileError" } : { ok: true },
-  violations: kind === "strict" ? [v("eval"), v("wasm-eval")] : [v("eval")] });
 const out = process.argv[2];
-fs.writeFileSync(`${out}/strict.ok.json`, JSON.stringify(base("strict")));
-fs.writeFileSync(`${out}/wasm.ok.json`, JSON.stringify(base("wasm")));
-const s1 = base("strict"); s1.violations.push(v("eval")); fs.writeFileSync(`${out}/strict.extra-eval.json`, JSON.stringify(s1));
-const s2 = base("strict"); s2.violations.push(v("wasm-eval")); fs.writeFileSync(`${out}/strict.extra-wasm.json`, JSON.stringify(s2));
-const w1 = base("wasm"); w1.violations.push(v("eval")); fs.writeFileSync(`${out}/wasm.extra-eval.json`, JSON.stringify(w1));
+const v = (uri) => ({ effectiveDirective: "script-src", violatedDirective: "script-src", blockedURI: uri, disposition: "enforce" });
+const evalErr = { ok: false, name: "EvalError", message: "Evaluating a string as JavaScript violates the following Content Security Policy directive because \x27unsafe-eval\x27 is not an allowed source of script: script-src \x27self\x27" };
+const wasmErr = { ok: false, name: "CompileError", message: "WebAssembly.Module(): Compiling or instantiating WebAssembly module violates the following Content Security policy directive because \x27unsafe-eval\x27 is not an allowed source of script in the following Content Security Policy directive" };
+const probe = (kind) => ({ doc: "probe", trivial: "ran", eval: evalErr, wasm: kind === "strict" ? wasmErr : { ok: true },
+  violations: kind === "strict" ? [v("eval"), v("wasm-eval")] : [v("eval")] });
+const page = () => ({ doc: "page", trivial: "ran", load: "ok", lines, violations: [] });
+const wprobe = () => ({ doc: "probe", trivial: "ran",
+  wasm: { ok: false, name: "CompileError", message: "WebAssembly.Module(): Wasm code generation disallowed by embedder" },
+  eval: { ok: false, name: "EvalError", message: "Code generation from strings disallowed for this context" },
+  nodeFs: { ok: false, name: "Error", message: "Module not found: node:fs" } });
+const wpkg = () => ({ doc: "package", trivial: "ran", load: "ok", lines });
+const w = (name, kind, r) => fs.writeFileSync(`${out}/self.${name}.json`, JSON.stringify(r)) || `${name} ${kind}`;
+const good = [w("sp", "strict-probe", probe("strict")), w("wp", "wasm-probe", probe("wasm")), w("spg", "strict-page", page()),
+  w("wpg", "wasm-page", page()), w("kp", "workerd-probe", wprobe()), w("kk", "workerd-package", wpkg())];
+const bad = [];
+let r;
+r = probe("strict"); r.violations.push(v("eval")); bad.push(w("b1", "strict-probe", r));
+r = probe("strict"); r.violations = [v("eval")]; bad.push(w("b2", "strict-probe", r));
+r = probe("wasm"); r.violations = []; bad.push(w("b3", "wasm-probe", r));
+r = probe("strict"); r.eval = { ok: false, name: "TypeError", message: "x" }; bad.push(w("b4", "strict-probe", r));
+r = probe("wasm"); r.wasm = { ok: false, name: "CompileError", message: "x" }; bad.push(w("b5", "wasm-probe", r));
+r = page(); r.violations = [v("eval")]; bad.push(w("b6", "strict-page", r));
+r = page(); r.lines = lines.slice(1); bad.push(w("b7", "wasm-page", r));
+r = page(); r.doc = "probe"; bad.push(w("b8", "strict-page", r));
+r = wprobe(); r.wasm = { ok: false, name: "CompileError", message: "something disallowed elsewhere" }; bad.push(w("b9", "workerd-probe", r));
+r = wprobe(); r.eval = { ok: false, name: "Error", message: "Code generation from strings disallowed for this context" }; bad.push(w("b10", "workerd-probe", r));
+r = wprobe(); r.nodeFs = { ok: true }; bad.push(w("b11", "workerd-probe", r));
+r = wpkg(); r.lines = lines.map((l, i) => (i === 3 ? l + "x" : l)); bad.push(w("b12", "workerd-package", r));
+fs.writeFileSync(`${out}/self.good`, good.join("\n") + "\n");
+fs.writeFileSync(`${out}/self.bad`, bad.join("\n") + "\n");
 ' "${work}/node.lines" "${work}"
-for ok in strict wasm; do
-  node "${assets}/check.mjs" "${ok}" "${work}/${ok}.ok.json" "${work}/node.lines" 2>/dev/null ||
-    { echo "ts-runtime-gate: the checker refuses a valid ${ok} report" >&2; exit 1; }
-done
-for bad in strict.extra-eval strict.extra-wasm wasm.extra-eval; do
-  if node "${assets}/check.mjs" "${bad%%.*}" "${work}/${bad}.json" "${work}/node.lines" 2>/dev/null; then
-    echo "ts-runtime-gate: the checker accepts a report with an extra violation (${bad})" >&2
+while read -r name kind; do
+  node "${assets}/check.mjs" "${kind}" "${work}/self.${name}.json" "${work}/node.lines" 2>/dev/null ||
+    { echo "ts-runtime-gate: the checker refuses a valid ${kind} report" >&2; exit 1; }
+done < "${work}/self.good"
+while read -r name kind; do
+  if node "${assets}/check.mjs" "${kind}" "${work}/self.${name}.json" "${work}/node.lines" 2>/dev/null; then
+    echo "ts-runtime-gate: the checker accepts an invalid ${kind} report (${name})" >&2
     exit 1
   fi
-done
+done < "${work}/self.bad"
 
 # The files every runtime loads: the package's built modules under
 # canonprims/, the corpus, the shared helpers and the controls.
@@ -162,7 +190,7 @@ elif [ -z "${chrome}" ]; then
   echo "ts-runtime-gate: no Chrome found (set CHROME_BIN, or RUNTIME_GATE_SKIP_BROWSER=1 to skip the pages)" >&2
   exit 1
 else
-  cp "${assets}/index.html" "${assets}/gate.mjs" "${site}/"
+  cp "${assets}/index.html" "${assets}/page.mjs" "${assets}/probe.html" "${assets}/probe.mjs" "${assets}/probe-lib.mjs" "${site}/"
   node "${assets}/server.mjs" "${site}" > "${work}/server.out" 2>&1 &
   server_pid=$!
   port=""
@@ -176,12 +204,16 @@ else
   # GitHub's Linux runners cannot start Chrome's sandbox (unprivileged user
   # namespaces are restricted). The sandbox does not take part in CSP.
   [ "$(uname -s)" = "Linux" ] && sandbox=(--no-sandbox)
-  for page in strict wasm; do
+  # Four documents, each in its own browser run and fresh profile: the probe
+  # page and the package page under each policy.
+  for doc in strict-probe:probe.html strict-page: wasm-probe:probe.html wasm-page:; do
+    kind="${doc%%:*}"
+    path="${kind%%-*}/${doc#*:}"
     "${chrome}" --headless=new --disable-gpu --no-first-run --no-default-browser-check --disable-extensions \
-      ${sandbox[@]+"${sandbox[@]}"} --user-data-dir="${work}/chrome-${page}" --virtual-time-budget=60000 \
-      --dump-dom "http://127.0.0.1:${port}/${page}/" > "${work}/${page}.html" 2>"${work}/${page}.chrome.log" ||
-      { echo "ts-runtime-gate: Chrome failed on the ${page} page" >&2; tail -20 "${work}/${page}.chrome.log" >&2; exit 1; }
-    "${python}" -I - "${work}/${page}.html" "${work}/${page}.json" <<'PY' ||
+      ${sandbox[@]+"${sandbox[@]}"} --user-data-dir="${work}/chrome-${kind}" --virtual-time-budget=60000 \
+      --dump-dom "http://127.0.0.1:${port}/${path}" > "${work}/${kind}.html" 2>"${work}/${kind}.chrome.log" ||
+      { echo "ts-runtime-gate: Chrome failed on ${path}" >&2; tail -20 "${work}/${kind}.chrome.log" >&2; exit 1; }
+    "${python}" -I - "${work}/${kind}.html" "${work}/${kind}.json" <<'PY' ||
 import html, re, sys
 dom = open(sys.argv[1], encoding="utf-8").read()
 m = re.search(r'<pre id="result">(.*?)</pre>', dom, re.S)
@@ -189,8 +221,8 @@ if not m or m.group(1) == "pending":
     sys.exit("the page wrote no report")
 open(sys.argv[2], "w", encoding="utf-8").write(html.unescape(m.group(1)))
 PY
-      { echo "ts-runtime-gate: no report from the ${page} page" >&2; exit 1; }
-    node "${assets}/check.mjs" "${page}" "${work}/${page}.json" "${work}/node.lines"
+      { echo "ts-runtime-gate: no report from ${path}" >&2; exit 1; }
+    node "${assets}/check.mjs" "${kind}" "${work}/${kind}.json" "${work}/node.lines"
   done
   echo "ts-runtime-gate: browser $("${chrome}" --version 2>/dev/null | head -1)" >&2
 fi
@@ -220,41 +252,54 @@ if [ ! -f "${workerd}" ] || [ "$(sha256 "${workerd}")" != "${want_bin}" ]; then
 fi
 [ "$(sha256 "${workerd}")" = "${want_bin}" ] || { echo "ts-runtime-gate: cached workerd does not match its pin" >&2; exit 1; }
 
+# Two workers under the same configuration, each on its own socket: the
+# probe worker (no canonprims module at all) and the package worker.
 wdir="${work}/worker"
 cp -R "${site}" "${wdir}"
-cp "${assets}/worker.mjs" "${wdir}/"
-wport="$(node -e 'const s=require("node:net").createServer().listen(0,"127.0.0.1",()=>{console.log(s.address().port);s.close()})')"
+cp "${assets}/probe-worker.mjs" "${assets}/package-worker.mjs" "${assets}/probe-lib.mjs" "${wdir}/"
+free_port() { node -e 'const s=require("node:net").createServer().listen(0,"127.0.0.1",()=>{console.log(s.address().port);s.close()})'; }
+probe_port="$(free_port)"
+package_port="$(free_port)"
 node -e '
 const fs = require("node:fs"), path = require("node:path");
-const [dir, port, date] = process.argv.slice(1);
-const mods = ["worker.mjs", "corpus-lines.mjs", "trivial.mjs", "cases.mjs",
+const [dir, probePort, packagePort, date] = process.argv.slice(1);
+const pkgMods = ["package-worker.mjs", "corpus-lines.mjs", "trivial.mjs", "cases.mjs",
   ...fs.readdirSync(path.join(dir, "canonprims")).filter((f) => f.endsWith(".js")).sort().map((f) => "canonprims/" + f)];
-const list = mods.map((m) => `    (name = "${m}", esModule = embed "${m}")`).join(",\n");
-fs.writeFileSync(path.join(dir, "config.capnp"), `using Workerd = import "/workerd/workerd.capnp";
-
-const config :Workerd.Config = (
-  services = [ (name = "main", worker = .gate) ],
-  sockets = [ (name = "http", address = "127.0.0.1:${port}", http = (), service = "main") ],
-);
-
-const gate :Workerd.Worker = (
+const probeMods = ["probe-worker.mjs", "probe-lib.mjs", "trivial.mjs"];
+const list = (mods) => mods.map((m) => `    (name = "${m}", esModule = embed "${m}")`).join(",\n");
+const worker = (id, mods) => `const ${id} :Workerd.Worker = (
   modules = [
-${list}
+${list(mods)}
   ],
   compatibilityDate = "${date}",
   compatibilityFlags = [ "no_nodejs_compat" ],
 );
-`);
-' "${wdir}" "${wport}" "${compat_date}"
+`;
+fs.writeFileSync(path.join(dir, "config.capnp"), `using Workerd = import "/workerd/workerd.capnp";
+
+const config :Workerd.Config = (
+  services = [ (name = "probe", worker = .probe), (name = "package", worker = .package) ],
+  sockets = [
+    (name = "probe", address = "127.0.0.1:${probePort}", http = (), service = "probe"),
+    (name = "package", address = "127.0.0.1:${packagePort}", http = (), service = "package"),
+  ],
+);
+
+${worker("probe", probeMods)}
+${worker("package", pkgMods)}`);
+' "${wdir}" "${probe_port}" "${package_port}" "${compat_date}"
 "${workerd}" serve "${wdir}/config.capnp" > "${work}/workerd.log" 2>&1 &
 workerd_pid=$!
-ok=""
-for _ in $(seq 1 100); do
-  if curl -sSf -o "${work}/workerd.json" "http://127.0.0.1:${wport}/" 2>/dev/null; then ok=1; break; fi
-  kill -0 "${workerd_pid}" 2>/dev/null || break
-  sleep 0.2
+for which in probe:"${probe_port}" package:"${package_port}"; do
+  name="${which%%:*}"
+  ok=""
+  for _ in $(seq 1 100); do
+    if curl -sSf -o "${work}/workerd-${name}.json" "http://127.0.0.1:${which#*:}/" 2>/dev/null; then ok=1; break; fi
+    kill -0 "${workerd_pid}" 2>/dev/null || break
+    sleep 0.2
+  done
+  [ -n "${ok}" ] || { echo "ts-runtime-gate: no answer from the workerd ${name} worker" >&2; tail -20 "${work}/workerd.log" >&2; exit 1; }
+  node "${assets}/check.mjs" "workerd-${name}" "${work}/workerd-${name}.json" "${work}/node.lines"
 done
-[ -n "${ok}" ] || { echo "ts-runtime-gate: no answer from workerd" >&2; tail -20 "${work}/workerd.log" >&2; exit 1; }
-node "${assets}/check.mjs" workerd "${work}/workerd.json" "${work}/node.lines"
 echo "ts-runtime-gate: workerd ${workerd_version} ($("${workerd}" --version 2>/dev/null | head -1)), compatibility date ${compat_date}" >&2
 echo "[ok] ts-runtime-gate"

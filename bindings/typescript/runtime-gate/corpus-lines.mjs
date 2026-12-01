@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // One result line per corpus case, the same code in every runtime the gate
-// runs (Node, the browser pages, the workerd worker): `<id> ok <digest>` or
-// `<id> <refusal code>`. Inputs arrive as an ES module (cases.mjs), so no
-// runtime needs file or network access.
+// runs (Node, the browser package pages, the workerd package worker):
+// `<id> ok <digest>` or `<id> <refusal code>`. Inputs arrive as an ES module
+// (cases.mjs), so no runtime needs file or network access.
 
 const FIELDS = {
   max_bytes: "maxBytes",
@@ -35,17 +35,4 @@ export function corpusLines(canonprims, cases) {
     }
   }
   return lines;
-}
-
-// The smallest valid WebAssembly module: the magic number and version 1.
-export const EMPTY_WASM = new Uint8Array([0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00]);
-
-// Runs `f` and describes the outcome: "ok", or the error's class and message.
-export function attempt(f) {
-  try {
-    f();
-    return { ok: true };
-  } catch (e) {
-    return { ok: false, error: `${e?.constructor?.name ?? typeof e}: ${e?.message ?? String(e)}` };
-  }
 }
