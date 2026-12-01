@@ -106,6 +106,8 @@ PROFILES = {
         "workflow_env": {"CARGO_TERM_COLOR": "always", "RUST_TOOLCHAIN": "1.88.0"},
         "verify_outputs": VERIFY_OUTPUTS,
         "images": [SBOM_IMAGE],
+        # The only job container: the sbom job, exactly this mapping.
+        "containers": {"sbom": {"image": SBOM_IMAGE, "options": "--user 1001"}},
         "boundary": "release-identity.json",
         "verify_steps": [
             {
@@ -489,6 +491,7 @@ PROFILES = {
         "workflow_env": {"CARGO_TERM_COLOR": "always", "RUST_TOOLCHAIN": "1.88.0"},
         "verify_outputs": None,
         "images": [],
+        "containers": {},
         "boundary": "scripts/ci-crate-verify.sh",
         "jobs": {},
         "verify_steps": [
@@ -581,6 +584,7 @@ PROFILES = {
         "workflow_env": {"NODE_VERSION": "22.23.5"},
         "verify_outputs": VERIFY_OUTPUTS,
         "images": [],
+        "containers": {},
         "boundary": "./scripts/release-stage-published.sh",
         "jobs": {},
         "verify_steps": [
@@ -924,6 +928,8 @@ def check_data(data, profile):
         if matrix is not None and (not isinstance(matrix, dict) or set(matrix) != {"include"}):
             fail(f"{name}: only an explicit matrix include list is reviewed")
         container = job.get("container")
+        if container != profile["containers"].get(name):
+            fail(f"{name}: job container differs from reviewed profile")
         if container is not None:
             images.append(container.get("image") if isinstance(container, dict) else container)
         if name != "verify":
@@ -1224,6 +1230,22 @@ def registry_publish_mutations(text, parsed):
     ]
 
 
+SBOM_CONTAINER_BLOCK = (
+    "    container:\n"
+    f"      image: {SBOM_IMAGE}\n"
+    "      options: --user 1001\n"
+)
+
+
+def moved_container(text):
+    """release.yml with the sbom job's container moved onto build-wheel."""
+    wheel_head = "    name: Build wheel\n    needs: verify\n    runs-on: ubuntu-24.04\n"
+    if text.count(SBOM_CONTAINER_BLOCK) != 1 or text.count(wheel_head) != 1:
+        fail("mutation anchor not found: sbom container or build-wheel header")
+    text = text.replace(SBOM_CONTAINER_BLOCK, "", 1)
+    return text.replace(wheel_head, wheel_head + SBOM_CONTAINER_BLOCK, 1)
+
+
 def mutations(text):
     """Each entry changes the workflow in a way check() must refuse."""
     def sub(old, new):
@@ -1268,6 +1290,14 @@ def mutations(text):
         sub("    needs: verify\n", ""),
         sub("sbom-tools@sha256:b873d9", "sbom-tools@sha256:000000"),
         sub(SBOM_IMAGE, "ghcr.io/fulmenhq/sbom-tools:latest"),
+        # The sbom job's container is exactly its image and --user 1001, and
+        # no other job has one.
+        (sub("      options: --user 1001\n", "      options: --privileged\n"), "sbom: job container differs from reviewed profile"),
+        (sub("      options: --user 1001\n", "      options: --user 0\n"), "sbom: job container differs from reviewed profile"),
+        (sub("      options: --user 1001\n", ""), "sbom: job container differs from reviewed profile"),
+        (sub("      options: --user 1001\n", "      options: --user 1001\n      env:\n        BASH_ENV: /tmp/evil.sh\n"), "sbom: job container differs from reviewed profile"),
+        (sub("      options: --user 1001\n", "      options: --user 1001\n      volumes:\n        - /var/run/docker.sock:/var/run/docker.sock\n"), "sbom: job container differs from reviewed profile"),
+        (moved_container(text), "build-wheel: job container differs from reviewed profile"),
         # No step starts a container, however the runtime is spelled; the
         # universal wheel is built on the runner, never in an image.
         sub(wheel_run, wheel_run + "          docker run --rm quay.io/pypa/manylinux2014_x86_64 true\n"),
