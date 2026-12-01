@@ -117,55 +117,13 @@ cmp -s "${work}/expected.ids" "${work}/node.ids" || {
   exit 1
 }
 count="$(wc -l < "${work}/expected.ids" | tr -d ' ')"
-# The checker itself, on synthetic reports (with or without a browser): a
-# valid report of each kind passes; a probe report that lacks a violation or
-# has an extra one, or whose refusal has the wrong error class or message,
-# fails; a package page report with any violation, or wrong lines, fails.
-node -e '
-const fs = require("node:fs");
-const lines = fs.readFileSync(process.argv[1], "utf8").trimEnd().split("\n");
-const out = process.argv[2];
-const v = (uri) => ({ effectiveDirective: "script-src", violatedDirective: "script-src", blockedURI: uri, disposition: "enforce" });
-const evalErr = { ok: false, name: "EvalError", message: "Evaluating a string as JavaScript violates the following Content Security Policy directive because \x27unsafe-eval\x27 is not an allowed source of script: script-src \x27self\x27" };
-const wasmErr = { ok: false, name: "CompileError", message: "WebAssembly.Module(): Compiling or instantiating WebAssembly module violates the following Content Security policy directive because \x27unsafe-eval\x27 is not an allowed source of script in the following Content Security Policy directive" };
-const probe = (kind) => ({ doc: "probe", trivial: "ran", eval: evalErr, wasm: kind === "strict" ? wasmErr : { ok: true },
-  violations: kind === "strict" ? [v("eval"), v("wasm-eval")] : [v("eval")] });
-const page = () => ({ doc: "page", trivial: "ran", load: "ok", lines, violations: [] });
-const wprobe = () => ({ doc: "probe", trivial: "ran",
-  wasm: { ok: false, name: "CompileError", message: "WebAssembly.Module(): Wasm code generation disallowed by embedder" },
-  eval: { ok: false, name: "EvalError", message: "Code generation from strings disallowed for this context" },
-  nodeFs: { ok: false, name: "Error", message: "Module not found: node:fs" } });
-const wpkg = () => ({ doc: "package", trivial: "ran", load: "ok", lines });
-const w = (name, kind, r) => fs.writeFileSync(`${out}/self.${name}.json`, JSON.stringify(r)) || `${name} ${kind}`;
-const good = [w("sp", "strict-probe", probe("strict")), w("wp", "wasm-probe", probe("wasm")), w("spg", "strict-page", page()),
-  w("wpg", "wasm-page", page()), w("kp", "workerd-probe", wprobe()), w("kk", "workerd-package", wpkg())];
-const bad = [];
-let r;
-r = probe("strict"); r.violations.push(v("eval")); bad.push(w("b1", "strict-probe", r));
-r = probe("strict"); r.violations = [v("eval")]; bad.push(w("b2", "strict-probe", r));
-r = probe("wasm"); r.violations = []; bad.push(w("b3", "wasm-probe", r));
-r = probe("strict"); r.eval = { ok: false, name: "TypeError", message: "x" }; bad.push(w("b4", "strict-probe", r));
-r = probe("wasm"); r.wasm = { ok: false, name: "CompileError", message: "x" }; bad.push(w("b5", "wasm-probe", r));
-r = page(); r.violations = [v("eval")]; bad.push(w("b6", "strict-page", r));
-r = page(); r.lines = lines.slice(1); bad.push(w("b7", "wasm-page", r));
-r = page(); r.doc = "probe"; bad.push(w("b8", "strict-page", r));
-r = wprobe(); r.wasm = { ok: false, name: "CompileError", message: "something disallowed elsewhere" }; bad.push(w("b9", "workerd-probe", r));
-r = wprobe(); r.eval = { ok: false, name: "Error", message: "Code generation from strings disallowed for this context" }; bad.push(w("b10", "workerd-probe", r));
-r = wprobe(); r.nodeFs = { ok: true }; bad.push(w("b11", "workerd-probe", r));
-r = wpkg(); r.lines = lines.map((l, i) => (i === 3 ? l + "x" : l)); bad.push(w("b12", "workerd-package", r));
-fs.writeFileSync(`${out}/self.good`, good.join("\n") + "\n");
-fs.writeFileSync(`${out}/self.bad`, bad.join("\n") + "\n");
-' "${work}/node.lines" "${work}"
-while read -r name kind; do
-  node "${assets}/check.mjs" "${kind}" "${work}/self.${name}.json" "${work}/node.lines" 2>/dev/null ||
-    { echo "ts-runtime-gate: the checker refuses a valid ${kind} report" >&2; exit 1; }
-done < "${work}/self.good"
-while read -r name kind; do
-  if node "${assets}/check.mjs" "${kind}" "${work}/self.${name}.json" "${work}/node.lines" 2>/dev/null; then
-    echo "ts-runtime-gate: the checker accepts an invalid ${kind} report (${name})" >&2
-    exit 1
-  fi
-done < "${work}/self.bad"
+# The checker itself, on synthetic reports (with or without a browser): every
+# valid report of each kind passes, and every report that changes exactly one
+# property of a valid one (a refusal that succeeds, the right error class with
+# a wrong message or the reverse, a missing, extra or misdirected violation,
+# wrong lines, a failed load or positive control, the wrong document type)
+# fails (bindings/typescript/runtime-gate/selftest.mjs).
+node "${assets}/selftest.mjs" "${assets}/check.mjs" "${work}/node.lines" "${work}"
 
 # The files every runtime loads: the package's built modules under
 # canonprims/, the corpus, the shared helpers and the controls.
