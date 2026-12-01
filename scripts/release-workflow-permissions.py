@@ -418,17 +418,113 @@ PROFILES = {
 SECRET = re.compile(r"(?i)\bsecrets\b|CARGO_REGISTRY_TOKEN|NODE_AUTH_TOKEN")
 # No step starts a container: the release workflow's only container is the
 # SBOM job's digest-pinned image (a job-level container, checked against the
-# profile's images). A step that names a container runtime in any spelling is
-# refused.
-# Quotes, backslashes and expansion characters removed, so d'o'cker, \docker
-# and /usr/bin/docker all read as docker.
+# profile's images). A step whose shell code can spell a container runtime is
+# refused. The code is read twice, after decoding ANSI-C quoting ($'\144ocker',
+# $'\x64ocker'): once with quotes, backslashes and expansion characters removed
+# (d'o'cker, \docker, /usr/bin/docker, "$(command -v docker)"), and once with
+# every expansion removed whole, so an expansion that can be empty joins the
+# words around it (do${PATH:+}cker, do$(:)cker, do``cker, do"$X"cker). Unquoted
+# brace expansion ({d,x}ocker) is refused outright.
 RUNTIME = re.compile(r"(?i)docker|podman|nerdctl|ctr\b|buildah|containerd|runc\b")
+ANSI_C = re.compile(r"\$'((?:[^'\\]|\\.)*)'", re.S)
+_SIMPLE_ESCAPES = {
+    "n": "\n", "t": "\t", "r": "\r", "a": "\a", "b": "\b", "e": "\x1b", "E": "\x1b",
+    "f": "\f", "v": "\v", "\\": "\\", "'": "'", '"': '"', "?": "?",
+}
+
+
+def _ansi_c(body):
+    """The text bash makes of the body of $'...'."""
+    out = []
+    i = 0
+    while i < len(body):
+        c = body[i]
+        if c != "\\" or i + 1 >= len(body):
+            out.append(c)
+            i += 1
+            continue
+        d = body[i + 1]
+        if d in _SIMPLE_ESCAPES:
+            out.append(_SIMPLE_ESCAPES[d])
+            i += 2
+        elif d in "xuU":
+            width = {"x": 2, "u": 4, "U": 8}[d]
+            h = re.match(r"[0-9A-Fa-f]{1,%d}" % width, body[i + 2 :])
+            if h:
+                v = int(h.group(), 16)
+                out.append(chr(v) if v < 0x110000 else "")
+                i += 2 + len(h.group())
+            else:
+                out.append("\\" + d)
+                i += 2
+        elif d in "01234567":
+            o = re.match(r"[0-7]{1,3}", body[i + 1 :])
+            out.append(chr(int(o.group(), 8) & 0xFF))
+            i += 1 + len(o.group())
+        elif d == "c" and i + 2 < len(body):
+            out.append(chr(ord(body[i + 2]) & 0x1F))
+            i += 3
+        else:
+            out.append("\\" + d)
+            i += 2
+    return "".join(out)
+
+
+def _without_expansions(code):
+    """The code with every expansion removed whole (innermost first)."""
+    previous = None
+    while previous != code:
+        previous = code
+        code = re.sub(r"\$\([^()]*\)", "", code)
+        code = re.sub(r"`[^`]*`", "", code)
+        code = re.sub(r"\$\{[^{}]*\}", "", code)
+    return re.sub(r"\$(?:[A-Za-z_][A-Za-z0-9_]*|[0-9@*#?$!-])", "", code)
+
+
+def _unquoted_brace_list(code):
+    """True when unquoted text has a brace list such as {a,b} (not ${...})."""
+    quote = None
+    depth = 0
+    comma = False
+    i = 0
+    while i < len(code):
+        c = code[i]
+        if quote:
+            if c == "\\" and quote == '"':
+                i += 2
+                continue
+            if c == quote:
+                quote = None
+        elif c == "\\":
+            i += 2
+            continue
+        elif c in "'\"":
+            quote = c
+        elif c == "{" and (i == 0 or code[i - 1] != "$"):
+            depth += 1
+            comma = False
+        elif c == "}" and depth:
+            depth -= 1
+            if comma:
+                return True
+        elif c == "," and depth:
+            comma = True
+        elif c in " \t\n" and depth:
+            depth = 0
+            comma = False
+        i += 1
+    return False
 
 
 def container_run(code):
-    """Fail if a step's shell code names a container runtime."""
-    if RUNTIME.search(re.sub(r"[\\'\"$`{}()]", "", code)):
+    """Fail if a step's shell code can spell a container runtime."""
+    decoded = ANSI_C.sub(lambda m: _ansi_c(m.group(1)), code)
+    kept = re.sub(r"[\\'\"$`{}()]", "", decoded)
+    spliced = re.sub(r"[\\'\"]", "", _without_expansions(decoded))
+    if RUNTIME.search(kept) or RUNTIME.search(spliced):
         fail("a step must not start a container")
+    if _unquoted_brace_list(decoded):
+        fail("a step must not use brace expansion")
 
 
 def fail(reason):
@@ -946,6 +1042,17 @@ def mutations(text):
         sub(run, run + "          d'o'cker run --rm alpine\n"),
         sub(run, run + "          podman run --rm alpine\n"),
         sub(run, run + "          \"$(command -v docker)\" run --rm alpine\n"),
+        # Spellings that expand to the runtime's name: an empty expansion
+        # between its letters, ANSI-C quoting, brace expansion.
+        (sub(wheel_run, wheel_run + "          do${PATH:+}cker run --rm alpine true\n"), "a step must not start a container"),
+        (sub(wheel_run, wheel_run + "          do$(:)cker run --rm alpine true\n"), "a step must not start a container"),
+        (sub(wheel_run, wheel_run + "          do``cker run --rm alpine true\n"), "a step must not start a container"),
+        (sub(wheel_run, wheel_run + "          do\"$X\"cker run --rm alpine true\n"), "a step must not start a container"),
+        (sub(wheel_run, wheel_run + "          $'\\144ocker' run --rm alpine true\n"), "a step must not start a container"),
+        (sub(wheel_run, wheel_run + "          $'\\x64ocker' run --rm alpine true\n"), "a step must not start a container"),
+        (sub(wheel_run, wheel_run + "          $'\\u0064ocker' run --rm alpine true\n"), "a step must not start a container"),
+        (sub(wheel_run, wheel_run + "          {d,x}ocker run --rm alpine true\n"), "a step must not use brace expansion"),
+        (sub(wheel_run, wheel_run + "          po$(true)dman run --rm alpine true\n"), "a step must not start a container"),
         sub(checkout, "      - run: /usr/bin/docker run alpine\n" + checkout),
         # Decoded escapes, flow-style container, other gh writes.
         sub(first_runs_on, first_runs_on + '    env:\n      "CARGO_REGISTRY_TO\\u004bEN": "${{ secrets[\'X\'] }}"\n'),
