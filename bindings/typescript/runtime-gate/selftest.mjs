@@ -154,7 +154,7 @@ for (const kind of Object.keys(EXPECT)) {
   const mineVariant = (what, edit) => {
     const mine = validReports(kind);
     const result = edit(mine);
-    reportCases.push({ kind, what, entries: [...others, ...(result ?? mine).map((r) => (r && r.contentType ? r : post(r)))], want: false });
+    reportCases.push({ kind, what, entries: [...others, ...(result ?? mine).map((r) => (r && "contentType" in r ? r : post(r)))], want: false });
   };
   const prefix = EXPECT[kind].doc.split("/")[1];
   mineVariant("a report missing", (m) => m.slice(1));
@@ -170,9 +170,15 @@ for (const kind of Object.keys(EXPECT)) {
   mineVariant("another policy", (m) => { m[0]["original-policy"] = "default-src 'none'; script-src 'self' 'unsafe-eval'; report-uri /csp-report"; });
   mineVariant("reported for another document", (m) => { m[0]["document-uri"] = `${origin}/${prefix}/other.html`; });
   mineVariant("a report sent as text/plain instead", (m) => [{ contentType: "text/plain", body: JSON.stringify({ "csp-report": m[0] }) }, ...m.slice(1)]);
+  // Every expected report is present; only the content-type rule can refuse
+  // the extra POST (a duplicate if it were accepted as a report).
+  mineVariant("an extra POST as text/plain", (m) => [...m, { contentType: "text/plain", body: JSON.stringify({ "csp-report": m[0] }) }]);
+  mineVariant("an extra POST without a content type", (m) => [...m, { contentType: undefined, body: JSON.stringify({ "csp-report": m[0] }) }]);
   mineVariant("a report that is not JSON", (m) => [...m, { contentType: "application/csp-report", body: "{" }]);
   mineVariant("a report without csp-report", (m) => [...m, { contentType: "application/csp-report", body: "{}" }]);
 }
+// An unknown document kind is refused, never judged as passing.
+if (judge("no-such-kind", everyone()).length === 0) wrong.push("accepted a CSP report set for an unknown kind");
 let reportGood = 0;
 let reportBad = 0;
 for (const c of reportCases) {

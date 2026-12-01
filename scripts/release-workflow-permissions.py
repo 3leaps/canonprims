@@ -1401,6 +1401,32 @@ def rule_mutations(parsed, name):
     if PROFILES[name]["jobs"]:
         case("workflow job set differs from reviewed profile",
              lambda doc: doc["jobs"].update({"extra": copy.deepcopy(doc["jobs"][next(iter(PROFILES[name]["jobs"]))])}))
+    elif not PROFILES[name].get("oidc"):
+        # A workflow whose only job is verify: an otherwise admissible extra
+        # job (needs verify, checks out the verified commit, runs true) is
+        # refused only by the job-set rule.
+        def extra_job(doc):
+            job = copy.deepcopy(doc["jobs"]["verify"])
+            job.pop("outputs", None)
+            job["needs"] = "verify"
+            job["steps"] = [
+                {"name": "Checkout", "uses": doc["jobs"]["verify"]["steps"][0]["uses"],
+                 "with": {"persist-credentials": False, "ref": "${{ needs.verify.outputs.commit }}"}},
+                {"name": "Extra", "run": "true"},
+            ]
+            doc["jobs"]["extra"] = job
+        case("workflow job set differs from reviewed profile", extra_job)
+    # The verify job, and each OIDC publish job, is compared exactly with its
+    # reviewed steps: a harmless extra line is an unreviewed step change.
+    case("verify: verification steps differ from reviewed profile", lambda doc: append_run(doc, "true\n"))
+    for oidc_job in PROFILES[name].get("oidc") or {}:
+        def oidc_extra_line(doc, oidc_job=oidc_job):
+            for step in doc["jobs"][oidc_job]["steps"]:
+                if "run" in step:
+                    step["run"] = step["run"].rstrip("\n") + "\ntrue\n"
+                    return
+            raise AssertionError(f"{oidc_job} has no run step")
+        case(f"{oidc_job}: OIDC job steps differ from reviewed profile", oidc_extra_line)
     return cases
 
 
