@@ -37,7 +37,9 @@ def forbidden(name):
     return re.search(r"prims(?:$|[-_])", n) is not None
 def own_dir(name):
     d = OWN.get(name.casefold())
-    return None if d is None else canon(os.path.join(ROOT, *d.split("/")))
+    # Normalized but not resolved: a symlink at the own directory points
+    # somewhere else, and the resolved side then differs.
+    return None if d is None else os.path.normcase(os.path.normpath(os.path.join(ROOT, *d.split("/"))))
 '
 
 # No dependency of any kind (normal, dev, build, target-specific, workspace)

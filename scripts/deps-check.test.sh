@@ -202,6 +202,14 @@ relock
 if check; then echo 'error: accepted a feature-gated foreign path package' >&2; exit 1; fi
 grep -q 'bridge2 (a local path package that is not a repository package)' "$scratch/out" || { echo 'error: feature-gated package not reported' >&2; cat "$scratch/out" >&2; exit 1; }
 restore
+# C: an own package directory replaced by a symlink to a copy elsewhere is
+# not that package's own directory.
+mv "$scratch/crates/canonprims-core" "$vendor/core-real"
+ln -s "$vendor/core-real" "$scratch/crates/canonprims-core"
+if check; then echo 'error: accepted an own package through a symlinked directory' >&2; exit 1; fi
+grep -q 'canonprims-core (an own package from outside its directory)' "$scratch/out" || { echo 'error: symlinked own directory not reported' >&2; cat "$scratch/out" >&2; exit 1; }
+rm "$scratch/crates/canonprims-core"
+mv "$vendor/core-real" "$scratch/crates/canonprims-core"
 check || { cat "$scratch/out" >&2; echo 'error: pristine tree refused after the Cargo fixtures' >&2; exit 1; }
 # Go: a require or replace directive in go.mod is refused, and so is any
 # non-standard import, while the module's own packages are accepted.
@@ -261,4 +269,4 @@ controls 'a cgo-only import' zz_cgo.go 'package canon\n\n// #include <stdio.h>\n
 # cgo itself, with no non-standard import, is refused: the module is cgo-free.
 controls 'import "C" behind a cgo tag' zz_cgo2.go '//go:build cgo\n\npackage canon\n\n// #include <stdio.h>\nimport "C"\n' 'uses cgo (import "C")'
 check || { cat "$scratch/out" >&2; echo 'error: pristine Go tree refused after controls' >&2; exit 1; }
-echo '[ok] leaf-dependency guard: fulmen names (any case or script), own-package provenance, locked optional packages, inactive and feature-gated declarations (real Cargo fixtures), foreign path packages, binding workspaces, comments, dev/build/target tables and aliases, renames, separators, unreadable graph, Go require, failed go list, imports, look-alike paths, test-only, platform-tagged and cgo imports, and cgo itself'
+echo '[ok] leaf-dependency guard: fulmen names (any case or script), own-package provenance, locked optional packages, inactive and feature-gated declarations (real Cargo fixtures), foreign path packages, symlinked own directories, binding workspaces, comments, dev/build/target tables and aliases, renames, separators, unreadable graph, Go require, failed go list, imports, look-alike paths, test-only, platform-tagged and cgo imports, and cgo itself'
