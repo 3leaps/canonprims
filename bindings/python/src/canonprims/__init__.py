@@ -223,13 +223,20 @@ def _take(view: memoryview, budget: int, out: bytearray) -> None:
     row or item. That row or item is cut at the byte level when it is
     C-contiguous and of a native format. Otherwise (a row that is itself
     strided, or an item of a structured format) Python cannot address part of
-    it, and that one row or item is copied whole: the copy is then bounded by
-    ``budget`` plus one row or item, never by the input's length."""
+    it, and that one row or item is copied whole, which can be most of the
+    input (a strided view of shape [1, N]). That is the documented contract of
+    the NDJSON helpers: the copy is bounded for str and C-contiguous buffers,
+    and a non-contiguous buffer may be copied in full."""
     if budget <= 0 or view.nbytes == 0:
         return
     if view.ndim == 0:
-        out += view.tobytes()[:budget]
-        return
+        try:
+            with view.cast("B") as flat:
+                out += flat[:budget]
+            return
+        except TypeError:
+            out += view.tobytes()[:budget]
+            return
     unit = view.nbytes // view.shape[0]  # bytes per row (or per item, in 1-D)
     whole = min(budget // unit, view.shape[0])
     if whole:
@@ -342,6 +349,12 @@ def ndjson_elements(data: Input, limits: Limits, head: Optional[int] = None) -> 
     ``max_bytes``, and bytes after them are never examined. Framing defects,
     too few lines and empty input are ``invalid_json``; offsets are into the
     input.
+
+    Only the first ``max_bytes + 1`` bytes are read. For a ``str`` and for
+    ``bytes``, ``bytearray``, ``mmap`` and any other C-contiguous buffer, no
+    more than that is copied or encoded. A non-contiguous buffer (a strided or
+    indirect view) may be copied in full first; pass its bytes instead when the
+    input can be large and untrusted.
     """
     args = _limits(limits)
     raw = _prefix(data, args[0] + 1)

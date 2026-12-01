@@ -393,6 +393,22 @@ class Api(unittest.TestCase):
         finally:
             tracemalloc.stop()
         self.assertLess(peak, 1 << 20)
+        # A zero-dimensional buffer of a native-castable item is read in part too.
+
+        class Big(ctypes.Structure):
+            _fields_ = [("payload", ctypes.c_char * (8 << 20))]
+
+        scalar = Big()
+        scalar.payload = b"0\n"
+        sv = memoryview(scalar)
+        self.assertEqual(sv.ndim, 0)
+        tracemalloc.start()
+        try:
+            self.assertEqual(canonprims.canonicalize_ndjson(sv, Limits(max_bytes=2), 1), b"[0]")
+            _, peak = tracemalloc.get_traced_memory()
+        finally:
+            tracemalloc.stop()
+        self.assertLess(peak, 1 << 20)
 
 
 if __name__ == "__main__":
