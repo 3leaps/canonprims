@@ -23,7 +23,11 @@ OWN = {
     "canonprims-py": "bindings/python",
     "canonprims-wasm": "bindings/typescript",
 }
-ROOT = os.path.realpath(os.getcwd())
+# Paths compare in one form on every platform: resolved, with the native
+# separator and, where the file system ignores case, case folded.
+def canon(path):
+    return os.path.normcase(os.path.realpath(path))
+ROOT = canon(os.getcwd())
 def forbidden(name):
     n = name.casefold()
     if "fulmen" in n:
@@ -33,7 +37,7 @@ def forbidden(name):
     return re.search(r"prims(?:$|[-_])", n) is not None
 def own_dir(name):
     d = OWN.get(name.casefold())
-    return None if d is None else os.path.join(ROOT, d)
+    return None if d is None else canon(os.path.join(ROOT, *d.split("/")))
 '
 
 # No dependency of any kind (normal, dev, build, target-specific, workspace)
@@ -66,7 +70,7 @@ for path in sys.argv[1:]:
             ok = isinstance(spec, dict) and (
                 spec.get("workspace") is True
                 or ("path" in spec and "git" not in spec and "registry" not in spec
-                    and os.path.realpath(os.path.join(os.path.dirname(path), spec["path"])) == home)
+                    and canon(os.path.join(os.path.dirname(path), spec["path"])) == home)
             )
             if not ok:
                 bad.append(f"{path}: [{table}] {alias} (an own package from outside its directory)")
@@ -112,7 +116,7 @@ for p in json.load(sys.stdin)["packages"]:
         bad.append(name)
     elif own_dir(name) is not None and (
         p.get("source") is not None
-        or os.path.realpath(os.path.dirname(p.get("manifest_path") or "/")) != own_dir(name)
+        or canon(os.path.dirname(p.get("manifest_path") or "/")) != own_dir(name)
     ):
         bad.append(f"{name} (an own package from outside its directory)")
     elif own_dir(name) is None and p.get("source") is None:
@@ -127,7 +131,7 @@ for p in json.load(sys.stdin)["packages"]:
             bad.append(f"{name} declares {dep}")
         elif own_dir(dep) is not None and (
             d.get("source") is not None
-            or os.path.realpath(d.get("path") or "/") != own_dir(dep)
+            or canon(d.get("path") or "/") != own_dir(dep)
         ):
             bad.append(f"{name} declares {dep} (an own package from outside its directory)")
 print("\n".join(sorted(bad)))
