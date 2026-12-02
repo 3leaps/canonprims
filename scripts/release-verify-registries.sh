@@ -3,7 +3,7 @@
 # Verify that PyPI and npm serve the exact signed release bytes for
 # CANONPRIMS_RELEASE_TAG. Re-verifies that the staged public keys, fingerprint
 # pins, and release notes match the verified tagged commit, re-verifies the
-# staged manifests' minisign and OpenPGP signatures and all 20 asset checksums,
+# staged manifests' minisign and OpenPGP signatures and every asset checksum,
 # and then compares live registry responses against SHA256SUMS and SHA512SUMS.
 #
 # Usage: scripts/release-verify-registries.sh [--expect-provenance | --bootstrap-no-provenance] [stage-dir] [all|pypi|npm]

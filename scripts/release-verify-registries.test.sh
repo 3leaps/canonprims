@@ -942,17 +942,36 @@ if command -v npm >/dev/null 2>&1; then
 	[[ -s "$scratch/redirector/canonprims-$version.tgz" ]]
 fi
 
+# ci-prepare-pypi-publish.sh runs for the checkout's own VERSION: a stage
+# holding exactly that release's wheels (release_wheel_assets) yields exactly
+# them; a missing wheel, a digest mismatch or another commit is refused.
 head_commit="$(git -C "$root" rev-parse HEAD)"
 repo_ver="$(tr -d ' \t\r\n' < "$root/VERSION")"
-if [[ "$repo_ver" == "$version" ]]; then
-	"$root/scripts/ci-prepare-pypi-publish.sh" "$version" "$head_commit" "$stage" "$scratch/pypi-wheels" >/dev/null
-	[[ "$(find "$scratch/pypi-wheels" -maxdepth 1 -name '*.whl' | wc -l | tr -d ' ')" == 5 ]]
-	if "$root/scripts/ci-prepare-pypi-publish.sh" "$version" "0000000000000000000000000000000000000000" "$stage" "$scratch/pypi-wheels-bad" >"$scratch/out" 2>&1; then
-		echo "error: accepted wrong commit in ci-prepare-pypi-publish.sh" >&2
+prep_stage="$scratch/prep-stage"
+mkdir -p "$prep_stage"
+prep_names=()
+while IFS= read -r name; do prep_names+=("$name"); done < <(bash -c 'source "$1/scripts/release-common.sh"; release_wheel_assets "$2"' _ "$root" "$repo_ver")
+for name in ${prep_names[@]+"${prep_names[@]}"}; do printf 'wheel %s\n' "$name" >"$prep_stage/$name"; done
+(cd "$prep_stage" && shasum -a 256 ${prep_names[@]+"${prep_names[@]}"} >SHA256SUMS && shasum -a 512 ${prep_names[@]+"${prep_names[@]}"} >SHA512SUMS)
+"$root/scripts/ci-prepare-pypi-publish.sh" "$repo_ver" "$head_commit" "$prep_stage" "$scratch/pypi-wheels" >/dev/null
+[[ "$(cd "$scratch/pypi-wheels" && ls | LC_ALL=C sort)" == "$(printf '%s\n' ${prep_names[@]+"${prep_names[@]}"} | LC_ALL=C sort)" ]] ||
+	{ echo "error: ci-prepare-pypi-publish.sh output differs from the release's wheels" >&2; exit 1; }
+prep_refused() {
+	local want="$1"; shift
+	rm -rf "$scratch/pypi-wheels-bad"
+	if "$root/scripts/ci-prepare-pypi-publish.sh" "$@" "$scratch/pypi-wheels-bad" >"$scratch/out" 2>&1; then
+		echo "error: ci-prepare-pypi-publish.sh accepted: $want" >&2
 		exit 1
 	fi
-	grep -q "HEAD differs from verified stage commit" "$scratch/out"
-fi
+	grep -q -- "$want" "$scratch/out" || { echo "error: refused for another reason (want '$want')" >&2; cat "$scratch/out" >&2; exit 1; }
+}
+prep_refused "HEAD differs from verified stage commit" "$repo_ver" "0000000000000000000000000000000000000000" "$prep_stage"
+first_prep="${prep_names[0]}"
+mv "$prep_stage/$first_prep" "$scratch/prep.whl"
+prep_refused "missing staged wheel" "$repo_ver" "$head_commit" "$prep_stage"
+printf 'tampered\n' >"$prep_stage/$first_prep"
+prep_refused "sha256 mismatch" "$repo_ver" "$head_commit" "$prep_stage"
+mv "$scratch/prep.whl" "$prep_stage/$first_prep"
 
 # Standalone scripts/release-verify-registries.sh must bind staged public keys
 # and fingerprint pins to the verified tagged commit, rejecting a replacement
@@ -1066,4 +1085,61 @@ for swapped in expected-fingerprints.txt expected-fingerprints.ndjson canonprims
 	cp "$scratch/saved.SHA512SUMS" "$scratch/full-stage/SHA512SUMS"
 done
 
+# From 0.2.0 a release ships one universal pure-Python wheel (0.1.x, above,
+# ships five abi3 wheels): PyPI must list exactly that wheel, with the signed
+# digest. Provenance verification is per wheel name and is exercised above.
+uni_version="0.2.0"
+uni_stage="$scratch/uni-stage"
+uni_json="$scratch/http/pypi/canonprims/$uni_version"
+mkdir -p "$uni_stage" "$uni_json"
+python3 -I -B - "$uni_stage" "$uni_json" "$uni_version" <<'PY'
+import hashlib, json, pathlib, sys
+stage, out, version = pathlib.Path(sys.argv[1]), pathlib.Path(sys.argv[2]), sys.argv[3]
+name = f"canonprims-{version}-py3-none-any.whl"
+data = b"universal-wheel-bytes\n"
+(stage / name).write_bytes(data)
+d256 = hashlib.sha256(data).hexdigest()
+(stage / "SHA256SUMS").write_text(f"{d256}  {name}\n", encoding="utf-8")
+(stage / "SHA512SUMS").write_text(f"{hashlib.sha512(data).hexdigest()}  {name}\n", encoding="utf-8")
+def doc(names):
+    return {
+        "info": {"name": "canonprims", "version": version},
+        "ownership": {"organization": "3leaps", "roles": []},
+        "urls": [{"filename": n, "yanked": False, "digests": {"sha256": d256}} for n in names],
+    }
+legacy = [f"canonprims-{version}-cp310-abi3-{t}.whl" for t in ("manylinux_2_17_x86_64.manylinux2014_x86_64", "manylinux_2_17_aarch64.manylinux2014_aarch64", "macosx_11_0_arm64", "win_amd64", "win_arm64")]
+(out / "json.good").write_text(json.dumps(doc([name])), encoding="utf-8")
+(out / "json.legacy").write_text(json.dumps(doc(legacy)), encoding="utf-8")
+(out / "json.extra").write_text(json.dumps(doc([name, f"canonprims-{version}-cp310-abi3-win_amd64.whl"])), encoding="utf-8")
+PY
+uni_verify() {
+	CANONPRIMS_PYPI_API_URL="$pypi_base" CANONPRIMS_REGISTRY_POLL_ATTEMPTS=1 CANONPRIMS_REGISTRY_POLL_SLEEP=0.05 \
+		python3 -I -B "$root/scripts/release-verify-registries.py" --bootstrap-no-provenance "$uni_stage" "$uni_version" pypi >"$scratch/out" 2>&1
+}
+uni_refused() {
+	if uni_verify; then
+		echo "error: accepted a universal-wheel release, expected '$1'" >&2
+		cat "$scratch/out" >&2
+		exit 1
+	fi
+	grep -Eq -- "$1" "$scratch/out" || { echo "error: refused for another reason (want '$1')" >&2; cat "$scratch/out" >&2; exit 1; }
+}
+cp "$uni_json/json.good" "$uni_json/json"
+uni_verify || { cat "$scratch/out" >&2; echo 'error: refused the universal-wheel release' >&2; exit 1; }
+grep -q "PyPI canonprims==$uni_version: 1 wheel(s) match signed SHA256SUMS" "$scratch/out"
+cp "$uni_json/json.legacy" "$uni_json/json"
+uni_refused "PyPI wheel set differs"
+cp "$uni_json/json.extra" "$uni_json/json"
+uni_refused "PyPI wheel set differs"
+cp "$uni_json/json.good" "$uni_json/json"
+mv "$uni_stage/canonprims-$uni_version-py3-none-any.whl" "$scratch/uni.whl"
+uni_refused "staged wheel missing"
+mv "$scratch/uni.whl" "$uni_stage/canonprims-$uni_version-py3-none-any.whl"
+# The verifier and the release inventory (release_wheel_assets) agree on
+# every release's wheels.
+for v in 0.1.2 0.1.5 0.2.0 0.10.3 1.2.3; do
+	py="$(python3 -I -B -c 'import runpy, sys; m = runpy.run_path(sys.argv[1]); print("\n".join(sorted(m["expected_wheels"](sys.argv[2]))))' "$root/scripts/release-verify-registries.py" "$v")"
+	sh="$(bash -c 'source "$1/scripts/release-common.sh"; release_wheel_assets "$2"' _ "$root" "$v" | LC_ALL=C sort)"
+	[[ "$py" == "$sh" ]] || { echo "error: wheel inventories differ for $v" >&2; printf '%s\n--\n%s\n' "$py" "$sh" >&2; exit 1; }
+done
 echo '[ok] registry verification and bare-name redirector controls'

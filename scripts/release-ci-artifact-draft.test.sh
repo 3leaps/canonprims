@@ -60,6 +60,7 @@ case "$1 $2" in
      windows-arm64) tag=win_arm64 ;;
     esac
     [[ "wheel-$suffix" != "${MISSING_ARTIFACT:-}" ]] && printf fixture > "$dir/canonprims-1.2.3-cp310-abi3-$tag.whl" || true ;;
+   wheel) [[ wheel != "${MISSING_ARTIFACT:-}" ]] && printf fixture > "$dir/canonprims-1.2.3-py3-none-any.whl" || true ;;
    npm) [[ npm != "${MISSING_ARTIFACT:-}" ]] && printf fixture > "$dir/3leaps-canonprims-1.2.3.tgz" || true ;;
    sbom) printf fixture > "$dir/sbom-1.2.3.cdx.json" ;;
    source)
@@ -117,7 +118,7 @@ fail env BAD_OBJECT=1 bash -c 'rm -rf "$1"; "$2" v1.2.3 "$1"' _ "$scratch/bad" "
 fail env ATTEMPT_MOVED=1 bash -c 'rm -rf "$1"; "$2" v1.2.3 "$1"' _ "$scratch/bad" "$fixture/scripts/release-fetch-ci-artifacts.sh"
 fail env MISSING_SUFFIX=windows-arm64 bash -c 'rm -rf "$1"; "$2" v1.2.3 "$1"' _ "$scratch/bad" "$fixture/scripts/release-fetch-ci-artifacts.sh"
 # A missing wheel or npm package is refused like a missing CLI archive.
-for missing in wheel-linux-arm64 wheel-windows-arm64 npm; do
+for missing in wheel npm; do
 	fail env MISSING_ARTIFACT="$missing" bash -c 'rm -rf "$1"; "$2" v1.2.3 "$1"' _ "$scratch/bad" "$fixture/scripts/release-fetch-ci-artifacts.sh"
 done
 fail env EXTRA=1 bash -c 'rm -rf "$1"; "$2" v1.2.3 "$1"' _ "$scratch/bad" "$fixture/scripts/release-fetch-ci-artifacts.sh"

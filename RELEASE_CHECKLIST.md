@@ -126,9 +126,10 @@ tag verification checks the pin in the tagged commit. To change one:
 ## 3. Release workflow
 
 - [ ] The tag-triggered `Release` workflow is green: the tag verified, the
-  committed anchors checked by the pinned decernor, five CLI archives, five
-  Python wheels (each installed alone and tested on its platform), the npm
-  package (installed from its tarball and tested), the source archive, the
+  committed anchors checked by the pinned decernor, five CLI archives, the
+  Python wheel (from 0.2.0 one universal `py3-none-any` wheel, built once,
+  verified, installed and tested; 0.1.x releases had five `cp310-abi3`
+  wheels), the npm package (installed from its tarball and tested), the source archive, the
   SBOM and the release identity uploaded as workflow artifacts. `make release-download` rebuilds the source archive from the
   verified commit and refuses one that differs.
 
@@ -154,7 +155,9 @@ commit as inert git objects and never run its scripts.
   - Expected assets: `canonprims-X.Y.Z-{linux-amd64,linux-arm64,darwin-arm64}.tar.gz`,
     `canonprims-X.Y.Z-{windows-amd64,windows-arm64}.zip` (`canon-X.Y.Z-*` for
     0.1.0 through 0.1.4),
-    `canonprims-X.Y.Z-cp310-abi3-{manylinux_2_17_x86_64.manylinux2014_x86_64,manylinux_2_17_aarch64.manylinux2014_aarch64,macosx_11_0_arm64,win_amd64,win_arm64}.whl`,
+    `canonprims-X.Y.Z-py3-none-any.whl` (0.1.x shipped five
+    `canonprims-X.Y.Z-cp310-abi3-{manylinux_2_17_x86_64.manylinux2014_x86_64,manylinux_2_17_aarch64.manylinux2014_aarch64,macosx_11_0_arm64,win_amd64,win_arm64}.whl`
+    instead),
     `3leaps-canonprims-X.Y.Z.tgz`,
     `canonprims-X.Y.Z-src.tar.gz`, `sbom-X.Y.Z.cdx.json`,
     `LICENSE-MIT`, `LICENSE-APACHE`, `release-notes-vX.Y.Z.md`,
@@ -221,15 +224,16 @@ tags) are configured as Trusted Publishers on PyPI and npm:
   Confirm the `verify` job restores and verifies `vX.Y.Z` against the committed
   pin, downloads the published (non-draft) GitHub release, verifies both
   minisign and OpenPGP subkey signatures on `SHA256SUMS` and `SHA512SUMS`, and
-  checks all 20 asset digests and wheel/npm metadata.
+  checks every asset digest and the wheel/npm metadata.
 - [ ] Dispatch the real OIDC publication on the release tag and approve the
   `publish-pypi` and `publish-npm` environment deployments:
   `gh workflow run registry-publish.yml --ref vX.Y.Z -f tag=vX.Y.Z -f registry=all -f dry_run=false`
-  - `publish-pypi` re-verifies the 5 staged `cp310-abi3` wheel digests against
+  - `publish-pypi` re-verifies the staged wheel digest (the universal
+    `py3-none-any` wheel; five `cp310-abi3` wheels for 0.1.x) against
     the verified `SHA256SUMS`, uploads via `pypa/gh-action-pypi-publish` with
     PEP 740 provenance attestations, and runs
     `scripts/release-verify-registries.py --expect-provenance` (which verifies
-    both wheel SHA-256 digests and `/integrity/canonprims/X.Y.Z/<wheel>/provenance`).
+    the wheel SHA-256 digests and `/integrity/canonprims/X.Y.Z/<wheel>/provenance`).
   - `publish-npm` re-verifies `3leaps-canonprims-X.Y.Z.tgz` against the
     verified `SHA256SUMS` and `SHA512SUMS`, publishes with OIDC provenance
     attestation (`npm publish ... --provenance --access public`), and runs
@@ -247,10 +251,10 @@ and a first PyPI upload creates the project:
   into `dist/published` and verifies that the release is non-draft at the
   tagged commit, its public keys and anchors match the tagged commit,
   `SHA256SUMS` and `SHA512SUMS` verify under both minisign and the committed
-  OpenPGP signing subkey, all 20 asset checksums match, and the five wheels and
-  npm tarball carry version `X.Y.Z`.
-- [ ] PyPI: `uvx twine upload dist/published/canonprims-X.Y.Z-cp310-abi3-*.whl`
-  (the five wheel files and nothing else). On a first upload with a user-scoped
+  OpenPGP signing subkey, every asset checksum matches, and the wheel and npm
+  tarball carry version `X.Y.Z`.
+- [ ] PyPI: `uvx twine upload dist/published/canonprims-X.Y.Z-py3-none-any.whl`
+  (the wheel file and nothing else). On a first upload with a user-scoped
   token, transfer the project to the `3leaps` organization in PyPI project
   settings (`https://pypi.org/manage/project/canonprims/settings/`) so
   `.ownership.organization` is `"3leaps"`. (`twine --sign` is not used because
@@ -300,9 +304,10 @@ and a first PyPI upload creates the project:
 When adapting this release ceremony to other repositories in the family, two
 repository-specific switches apply:
 
-- **WASM (1 tarball) vs. N-API (8 packages) and `build.rs`:** `canonprims`
-  packages a single WebAssembly tarball (`3leaps-canonprims-X.Y.Z.tgz`) and
-  forbids `build.rs` across the entire tree in `scripts/release-source-check.py`.
+- **Native TypeScript (1 tarball) vs. N-API (8 packages) and `build.rs`:**
+  `canonprims` packages a single native TypeScript tarball
+  (`3leaps-canonprims-X.Y.Z.tgz`; 0.1.x was a WebAssembly build) and forbids
+  `build.rs` across the entire tree in `scripts/release-source-check.py`.
   Repositories with native FFI or N-API TypeScript bindings publish the 7
   platform-specific npm packages before `@3leaps/<pkg>` and allowlist `build.rs`
   only on the specific FFI/N-API crates that require a build script.

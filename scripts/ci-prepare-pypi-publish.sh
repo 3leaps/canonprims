@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: MIT OR Apache-2.0
 # Re-verify the staged Python wheels against the stage job's verified
-# SHA256SUMS and SHA512SUMS and copy only the five wheels into an isolated
+# SHA256SUMS and SHA512SUMS and copy only the release's wheels (one universal
+# wheel; five abi3 wheels for 0.1.x, release_wheel_assets) into an isolated
 # directory inside the workspace for pypa/gh-action-pypi-publish.
 #
 # Usage: scripts/ci-prepare-pypi-publish.sh <version> <expected-commit> <stage-dir> <wheels-out-dir>
@@ -28,7 +29,10 @@ source "$root/scripts/release-common.sh"
 [[ "$(tr -d ' \t\r\n' < "$root/VERSION")" == "$version" ]] || die 'VERSION differs from verified stage version'
 [[ ! -e "$out_dir" && ! -L "$out_dir" ]] || die "$out_dir already exists"
 
-python3 -I - "$stage_dir" "$out_dir" "$version" <<'PY'
+wheel_names=()
+while IFS= read -r name; do wheel_names+=("$name"); done < <(release_wheel_assets "$version")
+[[ "${#wheel_names[@]}" -ge 1 ]] || die 'no expected wheels'
+python3 -I - "$stage_dir" "$out_dir" "$version" ${wheel_names[@]+"${wheel_names[@]}"} <<'PY'
 import hashlib
 import pathlib
 import re
@@ -38,15 +42,9 @@ import sys
 stage = pathlib.Path(sys.argv[1])
 out = pathlib.Path(sys.argv[2])
 version = sys.argv[3]
-
-tags = (
-    "manylinux_2_17_x86_64.manylinux2014_x86_64",
-    "manylinux_2_17_aarch64.manylinux2014_aarch64",
-    "macosx_11_0_arm64",
-    "win_amd64",
-    "win_arm64",
-)
-expected_wheels = [f"canonprims-{version}-cp310-abi3-{tag}.whl" for tag in tags]
+expected_wheels = sys.argv[4:]
+if not expected_wheels or any(not w.startswith(f"canonprims-{version}-") or not w.endswith(".whl") for w in expected_wheels):
+    sys.exit(f"error: unexpected wheel inventory {expected_wheels}")
 
 def read_manifest(path: pathlib.Path, width: int) -> dict[str, str]:
     if not path.is_file() or path.is_symlink():
@@ -77,5 +75,5 @@ for name in expected_wheels:
 copied = sorted(p.name for p in out.iterdir())
 if copied != sorted(expected_wheels):
     sys.exit(f"error: unexpected wheel output inventory: {copied}")
-print(f"[ok] verified 5 wheels for canonprims=={version} in {out}")
+print(f"[ok] verified {len(expected_wheels)} wheel(s) for canonprims=={version} in {out}")
 PY

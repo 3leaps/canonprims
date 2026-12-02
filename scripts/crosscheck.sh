@@ -1,16 +1,19 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: MIT OR Apache-2.0
-# Rust and Go must agree byte for byte.
+# Rust, Go and Python must agree byte for byte. (TypeScript is compared with
+# the same Rust outputs, generator, seeds and helper operations by
+# scripts/ts-check.sh, which needs its npm-built package.)
 #
-# 1. Both corpus harnesses write one result line per case
+# 1. Every corpus harness writes one result line per case
 #    (docs/spec/jcs-rfc8785.md, "Conformance harness protocol"); the files
 #    must be identical.
-# 2. Both differential drivers read the same generated inputs; their outputs
+# 2. Every differential driver reads the same generated inputs; their outputs
 #    must be identical.
 # 3. The same, for each composition helper (vectors, NDJSON prefixes and
 #    canonical sets) over inputs shaped for them.
 #
-# A failure in either implementation fails both.
+# A failure in any implementation fails the check. The Python package is
+# standard library only and runs from its source tree.
 set -euo pipefail
 
 root="$(cd "$(dirname "$0")/.." && pwd)"
@@ -21,6 +24,9 @@ work="$(mktemp -d "${TMPDIR:-/tmp}/canonprims-crosscheck.XXXXXX")"
 trap 'rm -rf "${work}"' EXIT
 
 cd "${root}"
+py_src="${root}/bindings/python/src"
+py_tests="${root}/bindings/python/tests"
+py() { env PYTHONPATH="${py_src}" PYTHONDONTWRITEBYTECODE=1 "${python}" -s "$@"; }
 
 # Each harness writes its result lines before asserting, so a disagreement is
 # reported here even when one side also fails its own corpus test.
@@ -35,13 +41,20 @@ run() {
 status=0
 run rust env CANONPRIMS_RESULTS_OUT="${work}/rust.results" cargo test --locked -p canonprims-json --test corpus corpus
 run go bash -c "GOWORK=off CGO_ENABLED=0 CANONPRIMS_RESULTS_OUT=\"${work}/go.results\" go test -count=1 -run '^TestCorpus$' ./canon"
-if [ ! -s "${work}/rust.results" ] || [ ! -s "${work}/go.results" ]; then
+run python env CANONPRIMS_RESULTS_OUT="${work}/python.results" PYTHONPATH="${py_src}" PYTHONDONTWRITEBYTECODE=1 \
+  "${python}" -s -m unittest discover -s "${py_tests}" -t "${py_tests}" -p test_corpus.py
+if [ ! -s "${work}/rust.results" ] || [ ! -s "${work}/go.results" ] || [ ! -s "${work}/python.results" ]; then
   echo "crosscheck: a harness wrote no result lines" >&2
   exit 1
 fi
 if ! cmp -s "${work}/rust.results" "${work}/go.results"; then
   echo "crosscheck: corpus results differ (rust vs go):" >&2
   diff "${work}/rust.results" "${work}/go.results" | head -20 >&2
+  exit 1
+fi
+if ! cmp -s "${work}/rust.results" "${work}/python.results"; then
+  echo "crosscheck: corpus results differ (rust vs python):" >&2
+  diff "${work}/rust.results" "${work}/python.results" | head -20 >&2
   exit 1
 fi
 if [ "${status}" -ne 0 ]; then
@@ -58,10 +71,14 @@ for line in sys.stdin:
 go_driver="${work}/canon-diff-go"
 case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) go_driver="${go_driver}.exe" ;; esac
 GOWORK=off CGO_ENABLED=0 go build -o "${go_driver}" ./canon/internal/difftool
+py_driver="${work}/canon-diff-py"
+printf '#!/usr/bin/env bash\nexec env PYTHONPATH=%q PYTHONDONTWRITEBYTECODE=1 %q -s %q "$@"\n' \
+  "${py_src}" "${python}" "${py_tests}/canon_diff.py" > "${py_driver}"
+chmod +x "${py_driver}"
 
-# Both drivers must refuse uppercase hex, leading signs, odd length and CR with exit 2.
+# Every driver must refuse uppercase hex, leading signs, odd length and CR with exit 2.
 for bad in '7B7D\n' '+17b\n' '7b7\n' '7b7d\r\n'; do
-  for drv in "${rust_driver}" "${go_driver}"; do
+  for drv in "${rust_driver}" "${go_driver}" "${py_driver}"; do
     rc=0
     printf "${bad}" | "${drv}" >/dev/null 2>&1 || rc=$?
     if [ "${rc}" -ne 2 ]; then
@@ -75,14 +92,17 @@ for seed in ${seeds}; do
   "${python}" -I scripts/crosscheck-gen.py "${seed}" "${count}" > "${work}/in.${seed}"
   "${rust_driver}" < "${work}/in.${seed}" > "${work}/rust.${seed}"
   "${go_driver}" < "${work}/in.${seed}" > "${work}/go.${seed}"
-  if ! cmp -s "${work}/rust.${seed}" "${work}/go.${seed}"; then
-    echo "crosscheck: drivers differ for seed ${seed}; first differing input:" >&2
-    line="$(cmp "${work}/rust.${seed}" "${work}/go.${seed}" | awk '{print $NF}')"
-    sed -n "${line}p" "${work}/in.${seed}" >&2
-    echo "rust: $(sed -n "${line}p" "${work}/rust.${seed}" | cut -c1-200)" >&2
-    echo "go:   $(sed -n "${line}p" "${work}/go.${seed}" | cut -c1-200)" >&2
-    exit 1
-  fi
+  "${py_driver}" < "${work}/in.${seed}" > "${work}/python.${seed}"
+  for other in go python; do
+    if ! cmp -s "${work}/rust.${seed}" "${work}/${other}.${seed}"; then
+      echo "crosscheck: drivers differ (rust vs ${other}) for seed ${seed}; first differing input:" >&2
+      line="$(cmp "${work}/rust.${seed}" "${work}/${other}.${seed}" | awk '{print $NF}')"
+      sed -n "${line}p" "${work}/in.${seed}" >&2
+      echo "rust: $(sed -n "${line}p" "${work}/rust.${seed}" | cut -c1-200)" >&2
+      echo "${other}: $(sed -n "${line}p" "${work}/${other}.${seed}" | cut -c1-200)" >&2
+      exit 1
+    fi
+  done
   ok="$(grep -c '^ok ' "${work}/rust.${seed}" || true)"
   echo "crosscheck: seed ${seed} agrees (${count} inputs, ${ok} accepted)" >&2
 done
@@ -93,14 +113,17 @@ for seed in ${seeds}; do
   for op in ${compose_ops}; do
     "${rust_driver}" "${op}" < "${work}/compose.${seed}" > "${work}/rust.${op}.${seed}"
     "${go_driver}" "${op}" < "${work}/compose.${seed}" > "${work}/go.${op}.${seed}"
-    if ! cmp -s "${work}/rust.${op}.${seed}" "${work}/go.${op}.${seed}"; then
-      echo "crosscheck: drivers differ for ${op}, seed ${seed}; first differing input:" >&2
-      line="$(cmp "${work}/rust.${op}.${seed}" "${work}/go.${op}.${seed}" | awk '{print $NF}')"
-      sed -n "${line}p" "${work}/compose.${seed}" >&2
-      echo "rust: $(sed -n "${line}p" "${work}/rust.${op}.${seed}" | cut -c1-200)" >&2
-      echo "go:   $(sed -n "${line}p" "${work}/go.${op}.${seed}" | cut -c1-200)" >&2
-      exit 1
-    fi
+    "${py_driver}" "${op}" < "${work}/compose.${seed}" > "${work}/python.${op}.${seed}"
+    for other in go python; do
+      if ! cmp -s "${work}/rust.${op}.${seed}" "${work}/${other}.${op}.${seed}"; then
+        echo "crosscheck: drivers differ (rust vs ${other}) for ${op}, seed ${seed}; first differing input:" >&2
+        line="$(cmp "${work}/rust.${op}.${seed}" "${work}/${other}.${op}.${seed}" | awk '{print $NF}')"
+        sed -n "${line}p" "${work}/compose.${seed}" >&2
+        echo "rust: $(sed -n "${line}p" "${work}/rust.${op}.${seed}" | cut -c1-200)" >&2
+        echo "${other}: $(sed -n "${line}p" "${work}/${other}.${op}.${seed}" | cut -c1-200)" >&2
+        exit 1
+      fi
+    done
   done
   summary=""
   for op in ${compose_ops}; do

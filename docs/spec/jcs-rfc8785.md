@@ -214,9 +214,10 @@ error kind, and they never appear in the corpus.
 ## Composition helpers
 
 Helpers built on `canonicalize` for test vectors, NDJSON journals and
-canonical sets. They are part of the Rust crate `canonprims-json` and the Go
-package `canon`, which agree on their output and refusal codes (offsets are
-informative, as above); the bindings do not expose them. Each takes the same
+canonical sets. They are part of the Rust crate `canonprims-json`, the Go
+package `canon`, the Python package `canonprims` and the TypeScript package
+`@3leaps/canonprims`, which agree on their output and refusal codes (offsets
+are informative, as above). Each takes the same
 limits as `canonicalize`. As there, `max_bytes` bounds the input, not the
 output: canonical bytes can be longer than the text they came from (`1e21`
 becomes `1e+21`), and an assembled array adds its brackets and commas. Two refusal codes
@@ -237,8 +238,9 @@ that must already be canonical (refusals as `check`).
 
 **NDJSON prefix.** The input is read as lines, from its start: all of them,
 or exactly the first `head` (at least 1). Rust takes the head as an optional
-non-zero count; Go takes an int where zero or a negative value means every
-line, so a Go caller that needs a bound must pass a positive head. For each
+non-zero count; Python and TypeScript take an optional head of at least 1;
+Go takes an int where zero or a negative value means every line, so a Go
+caller that needs a bound must pass a positive head. For each
 selected line, in order, the first defect wins:
 
 1. The line's end (its LF, or the end of input when there is none) lies

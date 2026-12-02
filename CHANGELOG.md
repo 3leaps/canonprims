@@ -7,6 +7,52 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ## [Unreleased]
 
+- `make ts-runtime-gate` (and a CI job) runs the TypeScript package in
+  headless Chrome under `default-src 'none'; script-src 'self'` and in a
+  pinned workerd release with Node.js compatibility off; every corpus case
+  must agree with Node.js, with no policy violation on the package's pages
+  (judged from the CSP violation reports Chrome sends to the test server).
+  Each environment's controls, run in pages and a worker that never load the
+  package, must show it refuses WebAssembly compilation, string evaluation
+  and (in workerd) `node:fs`, while WebAssembly compiles on a page that
+  allows `'wasm-unsafe-eval'`
+- The Python package is a pure-Python implementation of `jcs/rfc8785`
+  (standard library only): one `py3-none-any` wheel built with `flit_core`
+  replaces the five compiled `cp310-abi3` wheels, so it installs on any
+  CPython 3.10 or later with no compiler. The parser is iterative (no
+  recursion; deep nesting is bounded only by `max_depth`), and every public
+  name and signature is unchanged
+- The TypeScript package is a native TypeScript implementation with no
+  dependencies and no WebAssembly: nothing is compiled at import, and it runs
+  wherever ES modules do (Node.js, Deno, Bun, browsers, strict-CSP pages and
+  edge runtimes). SHA-256 is computed synchronously in the package. Every
+  public export keeps its signature; a limit above `Number.MAX_SAFE_INTEGER`
+  now behaves as that maximum (it was 2^32 - 1, the WebAssembly address
+  range)
+- Release artifacts: from 0.2.0 a release ships one universal
+  `canonprims-X.Y.Z-py3-none-any.whl` instead of five `cp310-abi3` wheels. The
+  tag workflow builds it once (hash-pinned `flit_core`, `SOURCE_DATE_EPOCH`
+  from the tagged commit), checks and tests it with `scripts/python-check.sh`,
+  and keeps that exact wheel; the npm package builds without a WebAssembly
+  target. Signing, staging, OIDC publication and registry verification expect
+  the universal wheel from 0.2.0 and still verify the five abi3 wheels of a
+  published 0.1.x release. `scripts/build-wheel.sh`, the manylinux2014 images
+  and the rustup-init pins are removed
+- The release workflow policy check (`scripts/release-workflow-permissions.py`)
+  compares every step of every job in the reviewed workflows with its reviewed
+  profile, so any changed or added step text is refused, however its shell
+  spells a command. Steps that name a container runtime literally are refused
+  with that reason; the only container remains the SBOM job's pinned image
+- Python and TypeScript expose the composition helpers: `vector`,
+  `vector_of_canonical` / `vectorOfCanonical`, `canonicalize_ndjson` /
+  `canonicalizeNdjson`, `sort_canonical_set` / `sortCanonicalSet`,
+  `check_canonical_set` / `checkCanonicalSet` and `assemble_canonical_set` /
+  `assembleCanonicalSet`, with the two set-only refusal codes in a new
+  `SET_CODES`; `CODES` is unchanged
+- `make crosscheck` compares Rust, Go and Python byte for byte (corpus, generated
+  inputs and every helper); `make ts-check` compares TypeScript with the same
+  Rust outputs. `make deps-check` refuses any runtime dependency of the Python
+  or TypeScript package
 - Release tooling: the workflow checkers (`scripts/release-workflow-pin.py`,
   `scripts/release-workflow-permissions.py`) read YAML through the `yamlprims`
   CLI (`yamlprims dump --plain`, YAML 1.2 Core Schema) instead of PyYAML,
@@ -41,10 +87,9 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 - Dependencies and CI tools: Cargo lockfile patch updates (including
   `ryu-js` 1.0.4 and `clap` 4.6.9); the release SBOM image
   (`ghcr.io/fulmenhq/sbom-tools`) moves to the v0.5.16 index digest; goneat
-  v0.6.9, rustup-init 1.29.3, Go 1.26.11 and Node 22.23.5 in CI;
-  `dtolnay/rust-toolchain` at a newer reviewed commit,
-  `actions/download-artifact` v8.0.2, and the manylinux2014 wheel images at
-  tag 2026.11.21-1, each pinned by digest
+  v0.6.9, Go 1.26.11 and Node 22.23.5 in CI; `dtolnay/rust-toolchain` at a
+  newer reviewed commit and `actions/download-artifact` v8.0.2, each pinned by
+  digest
 - The workflow checkers compile and run `scripts/yaml_json.py` from its
   source bytes instead of loading it through the import system, which would
   execute a cached `.pyc` in an untracked `scripts/__pycache__` whose

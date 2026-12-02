@@ -1,16 +1,15 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: MIT OR Apache-2.0
 # The leaf-dependency guard refuses another *prims crate or a fulmen crate
-# (any name containing "fulmen") however it is declared, in the workspace or
-# a binding workspace, and accepts the workspace's own crates. The root Go module
-# must stay standard-library only.
+# (any name containing "fulmen") however it is declared, and accepts the
+# workspace's own crates. The root Go module must stay standard-library
+# only, and the Python and TypeScript packages have no runtime dependency.
 set -euo pipefail
 root="$(cd "$(dirname "$0")/.." && pwd -P)"
 scratch="$(mktemp -d)"
 trap 'rm -rf "$scratch"' EXIT
 git -C "$root" archive HEAD Cargo.toml Cargo.lock crates go.mod canon \
-	bindings/python/Cargo.toml bindings/python/Cargo.lock bindings/python/src \
-	bindings/typescript/Cargo.toml bindings/typescript/Cargo.lock bindings/typescript/src | tar -x -C "$scratch"
+	bindings/python/pyproject.toml bindings/typescript/package.json bindings/typescript/package-lock.json | tar -x -C "$scratch"
 mkdir -p "$scratch/scripts"
 cp "$root/scripts/deps-check.sh" "$scratch/scripts/"
 manifest="$scratch/crates/canonprims-json/Cargo.toml"
@@ -46,17 +45,30 @@ refused $'[dependencies."\xce\xbbprims"]\nversion = "1"'
 refused $'[dev-dependencies.canonprims-core]\nversion = "0.1"'
 refused $'[dev-dependencies.x]\npackage = "canonprims-core"\npath = "../../vendor/canonprims-core"'
 refused $'[dev-dependencies.x]\npackage = "canonprims-core"\ngit = "https://example.invalid/canonprims"'
-# The binding workspaces are checked too (the crate manifest is pristine, so
-# only the binding can be the cause).
+# The Python and TypeScript packages (the crate manifest is pristine, so only
+# the package can be the cause). Each edit is a small Python program over a
+# copy of the pristine file.
 cp "$scratch/json.toml" "$manifest"
-for binding in python typescript; do
-	bm="$scratch/bindings/$binding/Cargo.toml"
-	cp "$bm" "$scratch/binding.toml"
-	printf '%s\n' '[dev-dependencies.rsfulmen]' 'version = "1"' >>"$bm"
-	if check; then echo "error: accepted rsfulmen in the $binding binding" >&2; exit 1; fi
-	grep -q "bindings/$binding/Cargo.toml: \[dev-dependencies\] rsfulmen" "$scratch/out" || { echo "error: $binding binding refused for another reason" >&2; cat "$scratch/out" >&2; exit 1; }
-	cp "$scratch/binding.toml" "$bm"
+pkg_refused() {
+	local file="$scratch/$1" edit="$2" expect="$3"
+	cp "$file" "$scratch/pkg.orig"
+	python3 -I -c "$edit" "$file"
+	if check; then echo "error: accepted: $1 after: $edit" >&2; exit 1; fi
+	grep -qF "$expect" "$scratch/out" || { echo "error: $1 refused for another reason: $edit" >&2; cat "$scratch/out" >&2; exit 1; }
+	cp "$scratch/pkg.orig" "$file"
+}
+py_set='import re,sys; p=sys.argv[1]; s=open(p).read()'
+pkg_refused bindings/python/pyproject.toml "$py_set"'; open(p,"w").write(re.sub(r"(?m)^dependencies = \[\]$", "dependencies = [\"requests\"]", s))' 'dependencies must be []'
+pkg_refused bindings/python/pyproject.toml "$py_set"'; open(p,"w").write(re.sub(r"(?m)^dependencies = \[\]\n", "", s))' 'dependencies must be []'
+pkg_refused bindings/python/pyproject.toml "$py_set"'; open(p,"w").write(s + "\n[project.optional-dependencies]\nx = [\"rsfulmen\"]\n")' 'optional-dependencies] must be empty'
+pkg_refused bindings/python/pyproject.toml "$py_set"'; open(p,"w").write(re.sub(r"(?m)^requires = \[", "requires = [\"pyfulmen>=1\", ", s, count=1))' '[build-system] requires pyfulmen>=1'
+js_set='import json,sys; p=sys.argv[1]; d=json.load(open(p))'
+for key in dependencies optionalDependencies peerDependencies bundleDependencies; do
+	pkg_refused bindings/typescript/package.json "$js_set""; d['$key']={'left-pad':'1'}; json.dump(d,open(p,'w'))" "$key must be empty"
 done
+pkg_refused bindings/typescript/package.json "$js_set""; d.setdefault('devDependencies',{})['@fulmenhq/tsfulmen']='1'; json.dump(d,open(p,'w'))" 'devDependencies @fulmenhq/tsfulmen'
+pkg_refused bindings/typescript/package-lock.json "$js_set""; d['packages']['node_modules/@acme/jsonprims']={'version':'1.0.0'}; json.dump(d,open(p,'w'))" 'package-lock.json: node_modules/@acme/jsonprims'
+check || { cat "$scratch/out" >&2; echo 'error: pristine tree refused after the package controls' >&2; exit 1; }
 # The resolved graph cannot be read (a lockfile that no longer matches): the
 # check fails rather than skipping the graph.
 cp "$scratch/json.toml" "$manifest"
@@ -74,7 +86,6 @@ real_cargo="$(command -v cargo)"
 # Own packages as cargo metadata reports them: path packages in their own
 # directories.
 core="{\"name\":\"canonprims-core\",\"source\":null,\"manifest_path\":\"$scratch/crates/canonprims-core/Cargo.toml\"}"
-wasm="{\"name\":\"canonprims-wasm\",\"source\":null,\"manifest_path\":\"$scratch/bindings/typescript/Cargo.toml\"}"
 # shellcheck disable=SC2016 # expands in the stub
 printf '#!/bin/bash\nif [[ "$1" == metadata ]]; then echo %q; exit 0; fi\nexec %q "$@"\n' \
 	"{\"packages\":[$core,{\"name\":\"other-prims\"}]}" "$real_cargo" >"$scratch/bin/cargo"
@@ -84,15 +95,6 @@ if (cd "$scratch" && PATH="$scratch/bin:$PATH" scripts/deps-check.sh) >"$scratch
 	exit 1
 fi
 grep -q 'appears in the resolved dependency graph' "$scratch/out" || { echo 'error: graph refusal not reported' >&2; cat "$scratch/out" >&2; exit 1; }
-# A forbidden package only in a binding workspace's resolved graph.
-# shellcheck disable=SC2016 # expands in the stub
-printf '#!/bin/bash\nif [[ "$1" == metadata ]]; then if [[ " $* " == *" bindings/typescript/Cargo.toml "* ]]; then echo %q; else echo %q; fi; exit 0; fi\nexec %q "$@"\n' \
-	"{\"packages\":[$wasm,{\"name\":\"fulmen-core\"}]}" "{\"packages\":[$core]}" "$real_cargo" >"$scratch/bin/cargo"
-if (cd "$scratch" && PATH="$scratch/bin:$PATH" scripts/deps-check.sh) >"$scratch/out" 2>&1; then
-	echo 'error: accepted a fulmen crate in a binding graph' >&2
-	exit 1
-fi
-grep -q 'resolved dependency graph of bindings/typescript/Cargo.toml' "$scratch/out" || { echo 'error: binding graph refusal not reported' >&2; cat "$scratch/out" >&2; exit 1; }
 # shellcheck disable=SC2016 # expands in the stub
 printf '#!/bin/bash\nif [[ "$1" == metadata ]]; then echo %q; exit 0; fi\nexec %q "$@"\n' \
 	"{\"packages\":[$core,{\"name\":\"serde\",\"source\":\"registry+https://github.com/rust-lang/crates.io-index\",\"manifest_path\":\"/registry/serde/Cargo.toml\"}]}" "$real_cargo" >"$scratch/bin/cargo"
@@ -115,14 +117,12 @@ done
 rm "$scratch/bin/cargo"
 # A package locked only behind a feature (an optional dependency) is still
 # checked: every lockfile entry counts.
-for binding in python typescript; do
-	lockfile="$scratch/bindings/$binding/Cargo.lock"
-	cp "$lockfile" "$scratch/lock.orig"
-	printf '\n[[package]]\nname = "fulmen-hidden"\nversion = "1.0.0"\nsource = "registry+https://github.com/rust-lang/crates.io-index"\n' >>"$lockfile"
-	if check; then echo "error: accepted a locked fulmen crate in the $binding binding" >&2; exit 1; fi
-	grep -q "is locked in bindings/$binding/Cargo.lock" "$scratch/out" || { echo "error: $binding lockfile refusal not reported" >&2; cat "$scratch/out" >&2; exit 1; }
-	cp "$scratch/lock.orig" "$lockfile"
-done
+lockfile="$scratch/Cargo.lock"
+cp "$lockfile" "$scratch/lock.orig"
+printf '\n[[package]]\nname = "fulmen-hidden"\nversion = "1.0.0"\nsource = "registry+https://github.com/rust-lang/crates.io-index"\n' >>"$lockfile"
+if check; then echo 'error: accepted a locked fulmen crate' >&2; exit 1; fi
+grep -q 'is locked in ./Cargo.lock' "$scratch/out" || { echo 'error: lockfile refusal not reported' >&2; cat "$scratch/out" >&2; exit 1; }
+cp "$scratch/lock.orig" "$lockfile"
 check || { cat "$scratch/out" >&2; echo 'error: pristine tree refused after the graph controls' >&2; exit 1; }
 # Declared dependencies of packages in the graph, as cargo metadata reports
 # them: an inactive optional declaration of a forbidden name, and an own name
@@ -162,7 +162,7 @@ rm "$scratch/bin/cargo"
 # offline, then restores the pristine manifest and lockfiles.
 vendor="$(mktemp -d)"
 trap 'rm -rf "$scratch" "$vendor"' EXIT
-lock_manifests=(Cargo.toml bindings/python/Cargo.toml bindings/typescript/Cargo.toml)
+lock_manifests=(Cargo.toml)
 for m in ${lock_manifests[@]+"${lock_manifests[@]}"}; do cp "$scratch/$(dirname "$m")/Cargo.lock" "$scratch/$(dirname "$m")/Cargo.lock.orig"; done
 crate() {
 	mkdir -p "$vendor/$1/src"
@@ -269,4 +269,4 @@ controls 'a cgo-only import' zz_cgo.go 'package canon\n\n// #include <stdio.h>\n
 # cgo itself, with no non-standard import, is refused: the module is cgo-free.
 controls 'import "C" behind a cgo tag' zz_cgo2.go '//go:build cgo\n\npackage canon\n\n// #include <stdio.h>\nimport "C"\n' 'uses cgo (import "C")'
 check || { cat "$scratch/out" >&2; echo 'error: pristine Go tree refused after controls' >&2; exit 1; }
-echo '[ok] leaf-dependency guard: fulmen names (any case or script), own-package provenance, locked optional packages, inactive and feature-gated declarations (real Cargo fixtures), foreign path packages, symlinked own directories, binding workspaces, comments, dev/build/target tables and aliases, renames, separators, unreadable graph, Go require, failed go list, imports, look-alike paths, test-only, platform-tagged and cgo imports, and cgo itself'
+echo '[ok] leaf-dependency guard: fulmen names (any case or script), own-package provenance, locked optional packages, inactive and feature-gated declarations (real Cargo fixtures), foreign path packages, symlinked own directories, Python and TypeScript runtime and tool dependencies, comments, dev/build/target tables and aliases, renames, separators, unreadable graph, Go require, failed go list, imports, look-alike paths, test-only, platform-tagged and cgo imports, and cgo itself'

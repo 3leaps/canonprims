@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: MIT OR Apache-2.0
 # canonprims is a leaf: it imports no other prim and no fulmen library
-# (rsfulmen or any other crate whose name contains "fulmen"), and the Go
-# module uses the standard library only.
+# (rsfulmen or any other package whose name contains "fulmen"). The Go
+# module uses the standard library only, and the Python and TypeScript
+# packages have no runtime dependencies at all.
 set -euo pipefail
 
 root="$(cd "$(dirname "$0")/.." && pwd)"
@@ -20,8 +21,6 @@ OWN = {
     "canonprims-core": "crates/canonprims-core",
     "canonprims-json": "crates/canonprims-json",
     "canonprims-cli": "crates/canonprims-cli",
-    "canonprims-py": "bindings/python",
-    "canonprims-wasm": "bindings/typescript",
 }
 # Paths compare in one form on every platform: resolved, with the native
 # separator and, where the file system ignores case, case folded.
@@ -43,9 +42,9 @@ def own_dir(name):
 '
 
 # No dependency of any kind (normal, dev, build, target-specific, workspace)
-# on another prim or on a fulmen crate, by package name, in any manifest: the
-# workspace and its crates, and each binding workspace.
-manifests=(Cargo.toml crates/*/Cargo.toml bindings/python/Cargo.toml bindings/typescript/Cargo.toml)
+# on another prim or on a fulmen crate, by package name, in any manifest of
+# the workspace.
+manifests=(Cargo.toml crates/*/Cargo.toml)
 if ! python3 -I -c "${policy}"'
 import sys, tomllib
 # Cargo accepts the underscore spellings as aliases.
@@ -83,7 +82,7 @@ sys.exit(1 if bad else 0)
   echo "deps-check: a canonprims crate depends on another prim or on a fulmen crate" >&2
   fail=1
 fi
-# Every locked package of each workspace, and the resolved graph with all
+# Every locked package of the workspace, and the resolved graph with all
 # features: each package, and each dependency every package declares, active
 # or not (an optional dependency that no feature enables appears in neither
 # the lockfile nor the graph). Local path packages other than this
@@ -91,7 +90,7 @@ fi
 # Scope: the dependencies of a crates.io package that is declared but never
 # selected are not in the lockfile or the graph and are not inspected; a
 # change that selects such a package brings them into both and is refused.
-for manifest in Cargo.toml bindings/python/Cargo.toml bindings/typescript/Cargo.toml; do
+for manifest in Cargo.toml; do
   lock="$(dirname "$manifest")/Cargo.lock"
   if ! python3 -I -c "${policy}"'
 import sys, tomllib
@@ -142,6 +141,43 @@ sys.exit(1 if bad else 0)'; then
     fail=1
   fi
 done
+# Python and TypeScript: no runtime dependency of any kind, and no prim or
+# fulmen package among the build and development tools or the npm lockfile.
+if ! python3 -I -c "${policy}"'
+import json, sys, tomllib
+bad = []
+py = tomllib.load(open("bindings/python/pyproject.toml", "rb"))
+project = py.get("project", {})
+if project.get("dependencies") != []:
+    bad.append("bindings/python/pyproject.toml: [project] dependencies must be []")
+if project.get("optional-dependencies"):
+    bad.append("bindings/python/pyproject.toml: [project.optional-dependencies] must be empty")
+if "dependencies" in project.get("dynamic", []) or "optional-dependencies" in project.get("dynamic", []):
+    bad.append("bindings/python/pyproject.toml: dependencies must not be dynamic")
+for req in py.get("build-system", {}).get("requires", []):
+    if forbidden(re.split(r"[\s<>=!~;\[@(]", req.strip(), maxsplit=1)[0]):
+        bad.append(f"bindings/python/pyproject.toml: [build-system] requires {req}")
+pkg = json.load(open("bindings/typescript/package.json"))
+for key in ("dependencies", "optionalDependencies", "peerDependencies", "bundleDependencies", "bundledDependencies"):
+    if pkg.get(key):
+        bad.append(f"bindings/typescript/package.json: {key} must be empty")
+for name in pkg.get("devDependencies", {}):
+    if forbidden(name):
+        bad.append(f"bindings/typescript/package.json: devDependencies {name}")
+lock = json.load(open("bindings/typescript/package-lock.json"))
+for where, entry in lock.get("packages", {}).items():
+    if not where:
+        continue
+    name = entry.get("name") or where.rsplit("node_modules/", 1)[-1]
+    if forbidden(name):
+        bad.append(f"bindings/typescript/package-lock.json: {where}")
+for line in bad:
+    print(line)
+sys.exit(1 if bad else 0)
+'; then
+  echo "deps-check: the Python or TypeScript package has a runtime dependency, or names a prim or a fulmen package" >&2
+  fail=1
+fi
 if grep -nE '^[[:space:]]*(require|replace)\b' go.mod; then
   echo "deps-check: go.mod must have no require or replace directives" >&2
   fail=1

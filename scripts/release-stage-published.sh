@@ -4,9 +4,9 @@
 # into a clean directory, verify that the tag and release point at the same
 # commit, verify that the public keys/anchors/notes match the tagged commit,
 # verify both minisign and OpenPGP subkey signatures on SHA256SUMS and
-# SHA512SUMS, verify all 20 asset checksums, and verify the embedded metadata
-# of the five Python wheels and the npm tarball before moving the directory into
-# place.
+# SHA512SUMS, verify every asset checksum, and verify the embedded metadata of
+# the Python wheels (release_wheel_assets) and the npm tarball before moving
+# the directory into place.
 #
 # Usage: scripts/release-stage-published.sh [tag] [out-dir]
 set -euo pipefail
@@ -92,7 +92,10 @@ compare_blob "docs/releases/$tag.md" "$stage/release-notes-$tag.md"
 "$root/scripts/verify-signatures.sh" "$stage"
 CANONPRIMS_RELEASE_TAG="$tag" "$root/scripts/verify-checksums.sh" "$stage"
 
-python3 -I - "$stage" "$version" <<'PY'
+wheel_names=()
+while IFS= read -r name; do wheel_names+=("$name"); done < <(release_wheel_assets "$version")
+[[ "${#wheel_names[@]}" -ge 1 ]] || die 'no expected wheels'
+python3 -I - "$stage" "$version" ${wheel_names[@]+"${wheel_names[@]}"} <<'PY'
 import json
 import pathlib
 import sys
@@ -101,10 +104,11 @@ import zipfile
 
 stage = pathlib.Path(sys.argv[1])
 version = sys.argv[2]
+expected = sorted(sys.argv[3:])
 
-wheels = sorted(stage.glob(f"canonprims-{version}-cp310-abi3-*.whl"))
-if len(wheels) != 5:
-    sys.exit(f"error: expected 5 wheels for {version}, found {len(wheels)}")
+wheels = sorted(stage.glob(f"canonprims-{version}-*.whl"))
+if not expected or [w.name for w in wheels] != expected:
+    sys.exit(f"error: expected wheels {expected} for {version}, found {[w.name for w in wheels]}")
 for wheel in wheels:
     meta_name = f"canonprims-{version}.dist-info/METADATA"
     with zipfile.ZipFile(wheel) as zf:

@@ -104,10 +104,11 @@ jobs:
           node-version: ${{ env.NODE_VERSION }}
 
   python:
-    # The Python binding (bindings/python): build the abi3 wheel with the
-    # hash-pinned maturin, test the installed wheel against the full corpus,
-    # and compare its results with Rust (scripts/python-check.sh). The floor
-    # (3.10) and a current CPython both run on x86_64 Linux.
+    # The Python implementation (bindings/python, standard library only):
+    # build the py3-none-any wheel with the hash-pinned flit_core, test the
+    # installed wheel against the full corpus, and compare its results with
+    # Rust (scripts/python-check.sh). Rust builds only the reference driver.
+    # The floor (3.10) and a current CPython both run on x86_64 Linux.
     name: python (${{ matrix.target }}, ${{ matrix.python }})
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 30
@@ -146,7 +147,7 @@ jobs:
         with:
           toolchain: ${{ env.RUST_TOOLCHAIN }}
 
-      - name: Python binding
+      - name: Python implementation
         run: make python-check PYTHON=python
 
   python-arm64:
@@ -184,15 +185,17 @@ jobs:
         with:
           toolchain: ${{ env.RUST_TOOLCHAIN }}
 
-      - name: Python binding
+      - name: Python implementation
         run: make python-check PYTHON=python
 
   typescript:
-    # The TypeScript binding (bindings/typescript): build the WebAssembly
-    # module (one artifact for every platform), pack the package with the
-    # lockfile-pinned TypeScript, install the tarball and test it against the
-    # full corpus, and compare its results with Rust (scripts/ts-check.sh). The
-    # package runs on the Node.js floor (20) and the pinned current version.
+    # The TypeScript implementation (bindings/typescript, no dependencies and
+    # no WebAssembly): build and pack the package with the lockfile-pinned
+    # TypeScript, install the tarball and test it against the full corpus,
+    # and compare its results with Rust (scripts/ts-check.sh). Rust builds only
+    # the reference driver. The package runs on the Node.js floor (20) and the
+    # pinned current version, and must load and agree with Node on the full
+    # corpus under Deno and Bun (TS_CHECK_RUNTIMES makes both required).
     name: typescript (node ${{ matrix.node }})
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -214,138 +217,25 @@ jobs:
         with:
           node-version: ${{ matrix.node }}
 
+      - name: Install Deno
+        uses: denoland/setup-deno@22d081ff2d3a40755e97629de92e3bcbfa7cf2ed # v2.0.5
+        with:
+          deno-version: v2.9.8
+
+      - name: Install Bun
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.4.5
+
       - name: Install Rust
         uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc # reviewed 2026-11-30 commit
         with:
           toolchain: ${{ env.RUST_TOOLCHAIN }}
-          targets: wasm32-unknown-unknown
 
-      - name: TypeScript binding
+      - name: TypeScript implementation
+        env:
+          TS_CHECK_RUNTIMES: deno bun
         run: make ts-check
-
-  release-wheels:
-    # Rehearses the tag workflow's wheel builds on every change: the same
-    # script (scripts/build-wheel.sh), runners and Python. The tag workflow
-    # only runs on a tag, so this is where its build path is proven first.
-    name: release wheel (${{ matrix.artifact_suffix }})
-    runs-on: ${{ matrix.runner }}
-    timeout-minutes: 30
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - runner: macos-15
-            target: aarch64-apple-darwin
-            artifact_suffix: darwin-arm64
-            python: python3
-          - runner: windows-2025
-            target: x86_64-pc-windows-msvc
-            artifact_suffix: windows-amd64
-            python: python
-    defaults:
-      run:
-        shell: bash
-    steps:
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-
-      - name: Install Rust
-        uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc # reviewed 2026-11-30 commit
-        with:
-          toolchain: ${{ env.RUST_TOOLCHAIN }}
-
-      - name: Build and test the release wheel
-        env:
-          TARGET: ${{ matrix.target }}
-          PYTHON: ${{ matrix.python }}
-        run: |
-          scripts/build-wheel.sh "$TARGET" "$RUNNER_TEMP/wheel"
-          ls "$RUNNER_TEMP/wheel/"*.whl
-
-  release-wheels-arm64:
-    # As release-wheels, on the organization arm64 runners (same-repo only).
-    name: release wheel (${{ matrix.artifact_suffix }})
-    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
-    runs-on: ${{ matrix.runner }}
-    timeout-minutes: 30
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - runner: windows-latest-arm64-s
-            target: aarch64-pc-windows-msvc
-            artifact_suffix: windows-arm64
-            python: python
-    defaults:
-      run:
-        shell: bash
-    steps:
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-
-      - name: Install Rust
-        uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc # reviewed 2026-11-30 commit
-        with:
-          toolchain: ${{ env.RUST_TOOLCHAIN }}
-
-      - name: Build and test the release wheel
-        env:
-          TARGET: ${{ matrix.target }}
-          PYTHON: ${{ matrix.python }}
-        run: |
-          scripts/build-wheel.sh "$TARGET" "$RUNNER_TEMP/wheel"
-          ls "$RUNNER_TEMP/wheel/"*.whl
-
-  release-wheel-linux-amd64:
-    name: release wheel (linux-amd64)
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    defaults:
-      run:
-        shell: bash
-    steps:
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-
-      - name: Build and test the wheel in the manylinux2014 image
-        # The image's glibc 2.17 cannot run the Node.js that actions need, so
-        # only the build runs in it; checkout and upload stay on the runner.
-        run: |
-          mkdir -p "$RUNNER_TEMP/wheel"
-          docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp/home \
-            -v "$PWD:/src" -v "$RUNNER_TEMP/wheel:/out" -w /src \
-            quay.io/pypa/manylinux2014_x86_64@sha256:8a79ff36ce155d8f242dc8013d73c5e8bbe937defb15de7d7afb342c1ab537f4 \
-            bash -c 'mkdir -p "$HOME" && git config --global --add safe.directory /src && scripts/build-wheel.sh x86_64-unknown-linux-gnu /out'
-
-  release-wheel-linux-arm64:
-    name: release wheel (linux-arm64)
-    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
-    runs-on: ubuntu-latest-arm64-s
-    timeout-minutes: 30
-    defaults:
-      run:
-        shell: bash
-    steps:
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-
-      - name: Build and test the wheel in the manylinux2014 image
-        # The image's glibc 2.17 cannot run the Node.js that actions need, so
-        # only the build runs in it; checkout and upload stay on the runner.
-        run: |
-          mkdir -p "$RUNNER_TEMP/wheel"
-          docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp/home \
-            -v "$PWD:/src" -v "$RUNNER_TEMP/wheel:/out" -w /src \
-            quay.io/pypa/manylinux2014_aarch64@sha256:382236bfd11d86894d9792a6fa5286190b8dd3d075a7032284e123c288711e4f \
-            bash -c 'mkdir -p "$HOME" && git config --global --add safe.directory /src && scripts/build-wheel.sh aarch64-unknown-linux-gnu /out'
 
   release-npm:
     # Rehearses the tag workflow's npm package build: scripts/ts-check.sh on
@@ -366,7 +256,6 @@ jobs:
         uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc # reviewed 2026-11-30 commit
         with:
           toolchain: ${{ env.RUST_TOOLCHAIN }}
-          targets: wasm32-unknown-unknown
 
       - name: Build, pack and test the package
         run: |
@@ -375,6 +264,32 @@ jobs:
           mkdir -p "$RUNNER_TEMP/npm"
           TS_CHECK_KEEP="$RUNNER_TEMP/npm" scripts/ts-check.sh
           ls "$RUNNER_TEMP/npm"
+
+  typescript-runtimes:
+    # The TypeScript package outside Node (scripts/ts-runtime-gate.sh): a
+    # headless Chrome page under `default-src 'none'; script-src 'self'`, a
+    # page adding only 'wasm-unsafe-eval', and the pinned workerd release.
+    # Each must agree with Node on every corpus case, and each environment's
+    # negative and positive controls must give their expected results.
+    name: typescript runtimes (browser CSP, workerd)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install Node
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+
+      - name: Runtime gate
+        run: make ts-runtime-gate
 
   workflow-lint:
     name: workflow-lint

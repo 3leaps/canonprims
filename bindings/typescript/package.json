@@ -1,14 +1,14 @@
 {
   "name": "@3leaps/canonprims",
   "version": "0.1.5",
-  "description": "Canonical serialization for structured data: RFC 8785 JSON over a strict I-JSON loader (WebAssembly)",
+  "description": "Canonical serialization for structured data: RFC 8785 JSON over a strict I-JSON loader (pure TypeScript, no dependencies)",
   "license": "MIT OR Apache-2.0",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/3leaps/canonprims.git",
     "directory": "bindings/typescript"
   },
-  "keywords": ["canonicalization", "rfc8785", "jcs", "json", "wasm"],
+  "keywords": ["canonicalization", "rfc8785", "jcs", "json"],
   "type": "module",
   "sideEffects": false,
   "exports": {
@@ -18,7 +18,7 @@
     }
   },
   "types": "./dist/index.d.ts",
-  "files": ["dist/index.js", "dist/index.d.ts", "dist/wasm.js", "dist/wasm.d.ts", "LICENSE-MIT", "LICENSE-APACHE", "NOTICE", "README.md"],
+  "files": ["dist/*.js", "dist/*.d.ts", "LICENSE-MIT", "LICENSE-APACHE", "NOTICE", "README.md"],
   "engines": {
     "node": ">=20"
   },

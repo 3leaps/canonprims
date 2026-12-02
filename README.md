@@ -7,23 +7,29 @@ two programs, in two languages, on two operating systems, hash it to the same
 digest. Its first scheme is the RFC 8785 JSON Canonicalization Scheme
 (`jcs/rfc8785`).
 
-There are two implementations:
+There are four implementations:
 
 - **Rust** crates (`canonprims-core`, `canonprims-json`) and the
   `canonprims` command.
 - **Go**, a pure-Go package (`github.com/3leaps/canonprims/canon`) in the
   root module, that uses only the standard library and needs no cgo.
+- **Python**, a pure-Python package (`canonprims` on PyPI) that uses only the
+  standard library.
+- **TypeScript**, a native TypeScript package (`@3leaps/canonprims` on npm)
+  with no dependencies and no WebAssembly.
 
-Both must pass the same conformance corpus (`conformance/canonical-json/v0`)
-and produce byte-identical results on generated input. CI fails if either
-one disagrees.
+All four must pass the same conformance corpus
+(`conformance/canonical-json/v0`) and produce byte-identical results on
+generated input. CI fails if any one disagrees.
 
-The two share a parser architecture (an explicit container stack, members
+The four share a parser architecture (an explicit container stack, members
 written in place and re-sorted only when out of order), so their agreement
 is weaker evidence against a shared parser-design error. The independent
 evidence comes from elsewhere: number serialization is implemented
 differently in each (ryu-based in Rust, `strconv` with an exact `math/big`
-integer check in Go), and the corpus expectations are hand-derived, with the
+integer check in Go, the language's own shortest round-trip digits in Python
+and TypeScript, placed by the ECMAScript rules), and the corpus expectations
+are hand-derived, with the
 file-based accept cases also checked against ECMAScript and a separate Python
 checker (see Development).
 
@@ -33,11 +39,14 @@ checker (see Development).
 | --- | --- | --- |
 | Rust | `canonprims-core`, `canonprims-json` (crates.io) | shipped with v0.1.1 |
 | Go | `github.com/3leaps/canonprims` (package `canon`) | shipped with v0.1.1 |
-| TypeScript | `@3leaps/canonprims` (npm), from the Rust implementation (WebAssembly) | shipped with v0.1.2 |
-| Python | `canonprims` (PyPI), from the Rust implementation | shipped with v0.1.2 |
+| TypeScript | `@3leaps/canonprims` (npm), a native TypeScript implementation with no dependencies | shipped with v0.1.2 |
+| Python | `canonprims` (PyPI), a pure-Python implementation with no dependencies | shipped with v0.1.2 |
 
-The Python and TypeScript bindings pass the same corpus as Rust and Go; see
-`bindings/python/README.md` and `bindings/typescript/README.md`.
+The four implementations are independent and pass the same corpus; their
+outputs are compared byte for byte on generated input. Releases 0.1.2 to
+0.1.5 built the Python and TypeScript packages from the Rust
+implementation; see `bindings/python/README.md` and
+`bindings/typescript/README.md`.
 
 ## Status
 
@@ -111,7 +120,7 @@ cut, err := canon.CanonicalizeNDJSON(journal, 4, canon.DefaultLimits())
 ## What it refuses
 
 Nothing is repaired. Input outside the RFC 8785 / I-JSON domain is refused
-with a named code that is the same in both languages:
+with a named code that is the same in every language:
 
 `invalid_json`, `invalid_utf8`, `duplicate_member`, `lone_surrogate`,
 `noncharacter`, `non_finite_number`, `integer_outside_binary64`, `too_deep`,
@@ -136,12 +145,12 @@ defects, are in [docs/spec/jcs-rfc8785.md](docs/spec/jcs-rfc8785.md).
 
 ```console
 make check        # everything CI runs: fmt, lint, tests, corpus, witnesses, crosscheck, deny
-make crosscheck   # Rust and Go agreement only
+make crosscheck   # Rust, Go and Python agreement only (ts-check covers TypeScript)
 make corpus       # regenerate the corpus from scripts/canonical-json-corpus.py
 make doctor       # host tool versions against the recommended minimums
 make pr-final     # before a PR: check plus the maintainer's public-surface scan
-make python-check # Python binding: build the wheel, run its tests and corpus, agree with Rust
-make ts-check     # TypeScript binding: build the wasm package, run its tests and corpus, agree with Rust
+make python-check # Python: build the wheel, run its tests and corpus, agree with Rust
+make ts-check     # TypeScript: build the package, run its tests and corpus, agree with Rust
 ```
 
 Requirements:
@@ -166,8 +175,7 @@ Requirements:
 - For `make python-check`: Python 3.10 or later with `venv` and `pip`;
   it installs the hash-pinned build backend in
   `config/python-build-requirements.txt` into a throwaway environment.
-- For `make ts-check`: the `wasm32-unknown-unknown` Rust target, Node.js 20
-  or later and npm; it installs the TypeScript compiler pinned in
+- For `make ts-check`: Node.js 20 or later and npm; it installs the TypeScript compiler pinned in
   `bindings/typescript/package-lock.json`.
 
 `.goneat/tools.yaml` declares a recommended minimum version for each host tool
@@ -181,13 +189,13 @@ firm: jq 1.6 rejects a jq keyword used as a variable name, and the release
 scripts refuse Python older than 3.11.
 
 The corpus expectations are written by hand or taken from RFC 8785. They are
-not produced by either implementation. `make witness` checks the expected
+not produced by any implementation. `make witness` checks the expected
 bytes of every file-based accept case against ECMAScript `JSON.stringify`
 and against a separate Python checker pinned by commit and sha256
 (`config/witness.sha256`). The Python checker cannot witness the five
 accept cases for ES6-spelled integers, and says so. Neither witness enforces
 the strict input domain, so refusal cases and generated cases rest on the
-two implementations agreeing.
+four implementations agreeing.
 
 ## License
 

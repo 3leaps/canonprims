@@ -9,7 +9,7 @@ export CANONPRIMS_RELEASE_TAG=v1.2.3
 source "$root/scripts/release-common.sh"
 # The command-line archives were named canon through 0.1.4 and canonprims
 # from 0.1.5; published older releases keep their own names.
-cli_assets() { CANONPRIMS_RELEASE_TAG="$1" release_base_assets | grep -E '^canon(prims)?-[0-9]' | grep -v -- '-src\.tar\.gz$' | grep -v -- '-cp310-'; }
+cli_assets() { CANONPRIMS_RELEASE_TAG="$1" release_base_assets | grep -E '^canon(prims)?-[0-9]' | grep -v -- '-src\.tar\.gz$' | grep -v -- '\.whl$'; }
 for pair in v0.1.0:canon v0.1.4:canon v0.1.5:canonprims v0.1.10:canonprims v0.2.0:canonprims v1.2.3:canonprims; do
     tag="${pair%%:*}" want="${pair#*:}" version="${tag#v}"
     expected="$(for p in linux-amd64.tar.gz linux-arm64.tar.gz darwin-arm64.tar.gz windows-amd64.zip windows-arm64.zip; do printf '%s-%s-%s\n' "$want" "$version" "$p"; done)"
@@ -18,6 +18,22 @@ for pair in v0.1.0:canon v0.1.4:canon v0.1.5:canonprims v0.1.10:canonprims v0.2.
         cli_assets "$tag" >&2
         exit 1
     fi
+done
+# The Python wheels: 0.1.x shipped five abi3 wheels compiled from Rust, and
+# staging or verifying those published releases still expects exactly them;
+# later releases ship one universal pure-Python wheel. The tag workflow's
+# wheel artifacts follow the same split.
+wheels() { CANONPRIMS_RELEASE_TAG="$1" release_base_assets | grep -- '\.whl$'; }
+legacy_tags="manylinux_2_17_x86_64.manylinux2014_x86_64 manylinux_2_17_aarch64.manylinux2014_aarch64 macosx_11_0_arm64 win_amd64 win_arm64"
+for version in 0.1.2 0.1.3 0.1.4 0.1.5; do
+    expected="$(for t in $legacy_tags; do printf 'canonprims-%s-cp310-abi3-%s.whl\n' "$version" "$t"; done)"
+    [[ "$(wheels "v$version")" == "$expected" ]] || { echo "error: v$version wheels are not the five abi3 wheels" >&2; wheels "v$version" >&2; exit 1; }
+    [[ "$(release_wheel_artifacts "$version" | tr '\n' ' ')" == "wheel-linux-amd64 wheel-linux-arm64 wheel-darwin-arm64 wheel-windows-amd64 wheel-windows-arm64 " ]] ||
+        { echo "error: v$version wheel artifacts differ" >&2; exit 1; }
+done
+for version in 0.2.0 0.10.0 1.2.3; do
+    [[ "$(wheels "v$version")" == "canonprims-$version-py3-none-any.whl" ]] || { echo "error: v$version wheel is not one py3-none-any wheel" >&2; wheels "v$version" >&2; exit 1; }
+    [[ "$(release_wheel_artifacts "$version")" == wheel ]] || { echo "error: v$version wheel artifact is not wheel" >&2; exit 1; }
 done
 directory="$scratch/assets"
 mkdir "$directory"

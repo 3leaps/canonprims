@@ -72,7 +72,7 @@ manifest = {
         "url": "git+https://github.com/3leaps/canonprims.git",
         "directory": "bindings/typescript",
     },
-    "keywords": ["canonicalization", "rfc8785", "jcs", "json", "wasm"],
+    "keywords": ["canonicalization", "rfc8785", "jcs", "json"],
     "type": "module",
     "sideEffects": False,
     "exports": {
