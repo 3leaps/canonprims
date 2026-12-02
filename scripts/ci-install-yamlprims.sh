@@ -32,7 +32,7 @@ want="$(awk -v a="$archive" 'NF == 2 && $2 == a {print $1}' "$config")"
 [[ "$want" =~ ^[0-9a-f]{64}$ ]] || die "exactly one sha256 for $archive is required in $config"
 tmp="$(cygpath -u "$RUNNER_TEMP" 2>/dev/null || echo "$RUNNER_TEMP")"
 dir="$(mktemp -d "$tmp/yamlprims.XXXXXX")"
-curl --proto '=https' --tlsv1.2 --fail --silent --show-error --location --retry 3 \
+curl --proto '=https' --tlsv1.2 --fail --silent --show-error --location --retry 3 --retry-all-errors \
 	--output "$dir/$archive" "https://github.com/3leaps/yamlprims/releases/download/v$version/$archive"
 if command -v sha256sum >/dev/null; then got="$(sha256sum "$dir/$archive" | cut -c1-64)"; else got="$(shasum -a 256 "$dir/$archive" | cut -c1-64)"; fi
 [[ "$got" == "$want" ]] || die "$archive checksum $got != $want"

@@ -7,6 +7,8 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-02
+
 - `make ts-runtime-gate` (and a CI job) runs the TypeScript package in
   headless Chrome under `default-src 'none'; script-src 'self'` and in a
   pinned workerd release with Node.js compatibility off; every corpus case
@@ -107,6 +109,11 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
   accepted only from their own directories, never from a registry, git or
   another path. `docs/decisions/PDR-0002-dependency-and-build-policy.md`
   records the check's scope
+- CI tool downloads (`scripts/ci-install-tools.sh`,
+  `scripts/ci-install-yamlprims.sh`) retry on any transfer error, not only
+  on the HTTP statuses curl treats as transient; every download is still
+  checked against its pinned SHA-256
+- `.fulmen/repo.yaml` and the README describe the four implementations
 
 ## [0.1.5] - 2026-11-09
 
@@ -240,7 +247,8 @@ listed here ships in 0.1.1.
 - Public-surface checks: a vocabulary-free content check of tracked files in
   `make check`, and a maintainer-only limensafe scan in `make pr-final`
 
-[Unreleased]: https://github.com/3leaps/canonprims/compare/v0.1.5...HEAD
+[Unreleased]: https://github.com/3leaps/canonprims/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/3leaps/canonprims/compare/v0.1.5...v0.2.0
 [0.1.5]: https://github.com/3leaps/canonprims/compare/v0.1.4...v0.1.5
 [0.1.4]: https://github.com/3leaps/canonprims/compare/v0.1.3...v0.1.4
 [0.1.3]: https://github.com/3leaps/canonprims/compare/v0.1.2...v0.1.3

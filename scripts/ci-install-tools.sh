@@ -33,7 +33,7 @@ fetch() {
   want="$(awk -v n="${name}" '$2 == n { print $1 }' "${pins}")"
   if [ -z "${want}" ]; then echo "no pin for ${name}" >&2; exit 1; fi
   curl --proto '=https' --tlsv1.2 --fail --silent --show-error --location \
-    --retry 3 --output "${name}" "${url}"
+    --retry 3 --retry-all-errors --output "${name}" "${url}"
   got="$(sha256 "${name}" | tr 'A-F' 'a-f')"
   if [ "${got}" != "${want}" ]; then
     echo "checksum mismatch for ${name}: ${got} != ${want}" >&2

@@ -6,6 +6,29 @@ The latest three releases, newest first. The complete history is in
 
 ---
 
+## v0.2.0 - 2026-12-02
+
+canonprims now has four independent implementations of `jcs/rfc8785`: Rust,
+Go, pure Python and native TypeScript. The Python package is one universal
+wheel with no dependencies, and the TypeScript package has no WebAssembly
+and no dependencies. Public names, signatures and refusal codes are
+unchanged, and the conformance corpus is unchanged.
+
+- Python `canonprims` (PyPI): pure Python, standard library only, one
+  `py3-none-any` wheel for CPython 3.10 and later instead of five compiled
+  `cp310-abi3` wheels.
+- TypeScript `@3leaps/canonprims` (npm): native TypeScript with nothing
+  compiled at import. CI runs it on Node.js, Deno and Bun, under a strict
+  Content-Security-Policy in headless Chrome, and in workerd.
+- Python and TypeScript now expose the composition helpers (vector, NDJSON
+  prefix, canonical sets), with the set-only codes in `SET_CODES`.
+- `make crosscheck` holds Rust, Go and Python byte for byte equal;
+  `make ts-check` holds TypeScript equal to Rust.
+
+Details: [docs/releases/v0.2.0.md](docs/releases/v0.2.0.md).
+
+---
+
 ## v0.1.5 - 2026-11-09
 
 The command-line binary is now `canonprims` (it was `canon`), with three new
@@ -40,26 +63,3 @@ corpus and `canon` command are unchanged from 0.1.3.
 - Records `v0.1.3` arm64 runner image versions in `docs/releases/v0.1.3.md`.
 
 Details: [docs/releases/v0.1.4.md](docs/releases/v0.1.4.md).
-
----
-
-## v0.1.3 - 2026-10-31
-
-OIDC Trusted Publishing for PyPI and npm, published-release staging and live
-registry digest verification, and release-script portability hardening. The
-library, bindings, conformance corpus and `canon` command are unchanged from
-0.1.2.
-
-- `.github/workflows/registry-publish.yml`: environment-gated OIDC publication
-  of the signed GitHub release wheels to PyPI (`canonprims`) and tarball to npm
-  (`@3leaps/canonprims`), followed by live registry digest and PEP 740 /
-  Sigstore provenance verification.
-- `make release-github-preflight`, `make release-stage-published`,
-  `make release-verify-registries`, `make release-stage`,
-  `make release-crates-clean` and `make release-pack-npm-redirector`.
-- OpenPGP signer command-line pinning and default `~/.gnupg` keyring refusal,
-  Bash 3.2 empty-array expansion guard, Rust `canon-diff` hex-parsing parity,
-  Windows-portable surface test controls, and verbatim `LICENSE-MIT` /
-  `LICENSE-APACHE` texts with `NOTICE` separated in root and binding packages.
-
-Details: [docs/releases/v0.1.3.md](docs/releases/v0.1.3.md).

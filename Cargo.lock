@@ -124,7 +124,7 @@ checksum = "776dfebd015e2d8732c684a2c71003674ccb49457b539b9e82151ba38e96dd7c"
 
 [[package]]
 name = "canonprims-cli"
-version = "0.1.5"
+version = "0.2.0"
 dependencies = [
  "canonprims-core",
  "canonprims-json",
@@ -133,7 +133,7 @@ dependencies = [
 
 [[package]]
 name = "canonprims-core"
-version = "0.1.5"
+version = "0.2.0"
 dependencies = [
  "sha2",
  "thiserror",
@@ -141,7 +141,7 @@ dependencies = [
 
 [[package]]
 name = "canonprims-json"
-version = "0.1.5"
+version = "0.2.0"
 dependencies = [
  "canonprims-core",
  "proptest",
