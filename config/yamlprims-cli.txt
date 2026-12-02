@@ -12,20 +12,20 @@ minimum 0.1.0
 # per runner archive, "<sha256>  <archive>", each digest as listed in that
 # release's SHA256SUMS (signed with the 3 Leaps release minisign key,
 # docs/security/canonprims-minisign.pub).
-# https://github.com/3leaps/yamlprims/releases/tag/v0.2.1
-release 0.2.1
-430a80ae6b267b3d5066e32b7f1c0aa2509192dceceb4094b63f09b24a6e2cf4  yamlprims-0.2.1-darwin-arm64.tar.gz
-08decf02549acf6b0e15c56848d6030aedf8ccfabe6ec6ead8a6ef8ee45644a2  yamlprims-0.2.1-linux-amd64.tar.gz
-b4ccbcd42d97aff497c3759555a079e97d7ae39415591d256b33fd404a30f5b2  yamlprims-0.2.1-linux-arm64.tar.gz
-0da9b43a6b46854efd6e166373e18fb31ed0446c4bee0c5b4f850302d3fdd11f  yamlprims-0.2.1-windows-amd64.zip
-0146913d879d1bad4aa9dfb78be63dbcef04d399be8d7d1534c594485139c105  yamlprims-0.2.1-windows-arm64.zip
+# https://github.com/3leaps/yamlprims/releases/tag/v0.3.1
+release 0.3.1
+b3a5be62ad37d95db37c4d845146532e5b094145ec0d625768ca9d0d6fd218fc  yamlprims-0.3.1-darwin-arm64.tar.gz
+8730a1053d288bab449e5446212c718731e5408eaaf0235475faa49c2eb81bc2  yamlprims-0.3.1-linux-amd64.tar.gz
+7efeb350c0d443171796f952056bf16e36876492730e2d19190c9d3386ef207e  yamlprims-0.3.1-linux-arm64.tar.gz
+0a99572cdb8d543d92e53f640316a897224462fbe9455a243c88cd179fd655eb  yamlprims-0.3.1-windows-amd64.zip
+4bb49a4fc6cb947f094c78dcaf10f80e6f7e83c7268ee958d623cc2a3d20158e  yamlprims-0.3.1-windows-arm64.zip
 #
 # The trust anchor for the binary itself: the SHA-256 of the executable in
 # each archive above (yamlprims, or yamlprims.exe in the zips). The checkers
 # copy the file named by CANONPRIMS_YAMLPRIMS_BIN and run the copy only if its
 # digest is listed here for a platform the host runs.
-binary darwin-arm64 c002c7871d785d4eca4f60b77c9ab0100a207fecb69721ae672676b709ab302f
-binary linux-amd64 fb14302dc442f26d4adaa09c93eb4d0cff514e1476850ff563daa44aeb63124a
-binary linux-arm64 5ed9769692761fa142c713551d818f5d5993e235b098aa30d9f18b070933af5f
-binary windows-amd64 be3170b1deb898105902e7f8ea3b41906572ff14d1a9ed3a36a6ae98d508cc8f
-binary windows-arm64 ef5ccbe47c892e3cd7e326a1c9a0f844101dbd75fda792e44d6f1b7e03aa15ca
+binary darwin-arm64 6764bedb26711dea479adfeeaf1334301c2fe2b8265599b5bfa7a075ca191bc4
+binary linux-amd64 8abc3b267b5fb31820c997bfc38380ab9770be2a406e4171ac4e48e2495e38c7
+binary linux-arm64 6d2d9b9be44669f41d227e47d5f476a85025f01179c6896f174ba3e8f266be20
+binary windows-amd64 0741740743dc574134d496b30fb3231751735fac46f7631d3d22bd335fe49276
+binary windows-arm64 f66a80550aed681b0d2a8d616b61933ab2114154092ef5ff37a9ad0f2fd8553b

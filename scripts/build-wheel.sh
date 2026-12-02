@@ -29,11 +29,11 @@ case "${target}" in
     [ -f /etc/os-release ] && grep -q 'CentOS Linux' /etc/os-release && [ "$(ldd --version | head -1 | awk '{print $NF}')" = 2.17 ] ||
       { echo "build-wheel: Linux wheels build only inside the manylinux2014 image" >&2; exit 1; }
     [ "$(uname -m)" = "${target%%-*}" ] || { echo "build-wheel: host is not ${target}" >&2; exit 1; }
-    name="rustup-init-1.29.1-${target}"
+    name="rustup-init-1.29.3-${target}"
     want="$(awk -v n="${name}" '$2 == n { print $1 }' config/ci-tools.sha256)"
     [ -n "${want}" ] || { echo "build-wheel: no pin for ${name}" >&2; exit 1; }
     curl --proto '=https' --tlsv1.2 --fail --silent --show-error --retry 3 --output "${work}/rustup-init" \
-      "https://static.rust-lang.org/rustup/archive/1.29.1/${target}/rustup-init"
+      "https://static.rust-lang.org/rustup/archive/1.29.3/${target}/rustup-init"
     got="$(sha256sum "${work}/rustup-init" | cut -c1-64)"
     [ "${got}" = "${want}" ] || { echo "build-wheel: rustup-init checksum ${got} != ${want}" >&2; exit 1; }
     chmod +x "${work}/rustup-init"

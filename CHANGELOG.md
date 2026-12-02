@@ -19,7 +19,7 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
   yamlprims at or above the committed minimum and pass a fixed contract
   probe. Each read has a deadline on the whole run and a cap on input and
   output, and a refusal, malformed output or a duplicate key fails closed.
-  CI downloads the pinned v0.2.1 CLI archive for each runner and checks the
+  CI downloads the pinned v0.3.1 CLI archive for each runner and checks the
   archive's and the extracted binary's SHA-256
   (`scripts/ci-install-yamlprims.sh`, `scripts/ci-extract-yamlprims.py`),
   replacing `scripts/ci-install-pyyaml.sh` and
@@ -38,6 +38,30 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
   reader timeout; every later run keeps the 30-second deadline
 - Record the `v0.1.5` arm64 runner group and runner image versions in
   `docs/releases/v0.1.5.md`
+- Dependencies and CI tools: Cargo lockfile patch updates (including
+  `ryu-js` 1.0.4 and `clap` 4.6.9); the release SBOM image
+  (`ghcr.io/fulmenhq/sbom-tools`) moves to the v0.5.16 index digest; goneat
+  v0.6.9, rustup-init 1.29.3, Go 1.26.11 and Node 22.23.5 in CI;
+  `dtolnay/rust-toolchain` at a newer reviewed commit,
+  `actions/download-artifact` v8.0.2, and the manylinux2014 wheel images at
+  tag 2026.11.21-1, each pinned by digest
+- The workflow checkers compile and run `scripts/yaml_json.py` from its
+  source bytes instead of loading it through the import system, which would
+  execute a cached `.pyc` in an untracked `scripts/__pycache__` whose
+  recorded source size and mtime match. A forged-cache control covers all
+  four checker modes
+- `.fulmen/repo.yaml` declares its target registries (crates.io, the Go
+  proxy, npm, PyPI)
+- `make deps-check` refuses any crate whose name contains `fulmen` (any case
+  or script), not only `rsfulmen`, and recognises a prim by a `prims` name
+  segment in any script. It now also checks the Python and TypeScript
+  binding workspaces, every locked package, the all-features dependency
+  graph, and every dependency each package in that graph declares, whether
+  or not a feature selects it. Local path packages other than the
+  repository's own are refused, and the repository's own package names are
+  accepted only from their own directories, never from a registry, git or
+  another path. `docs/decisions/PDR-0002-dependency-and-build-policy.md`
+  records the check's scope
 
 ## [0.1.5] - 2026-11-09
 

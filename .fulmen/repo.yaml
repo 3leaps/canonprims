@@ -15,4 +15,5 @@ bindings:
   go: shipped           # github.com/3leaps/canonprims/canon
   typescript: shipped   # @3leaps/canonprims (npm), bindings/typescript (wasm32, no imports)
   python: shipped       # canonprims (PyPI), bindings/python (PyO3/maturin, abi3)
+target_registries: [crates_io, go_proxy, npm, pypi]
 extensions: []

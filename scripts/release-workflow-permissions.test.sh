@@ -101,11 +101,11 @@ git -C "$repo" checkout -q -- .
 pin check
 # A module beside either checker is never imported (a script's own directory
 # is the one path Python adds by itself); only the YAML helper is loaded, by
-# its path.
+# its source bytes.
 mkdir -p "$scratch/shadow" "$scratch/config"
 cp "$root/scripts/release-workflow-pin.py" "$root/scripts/release-workflow-permissions.py" "$root/scripts/yaml_json.py" "$scratch/shadow/"
 cp "$root/config/yamlprims-cli.txt" "$scratch/config/"
-for module in yaml json re subprocess tempfile threading hashlib copy; do
+for module in yaml json re subprocess tempfile threading hashlib copy types; do
 	printf 'raise SystemExit("shadow %s imported")\n' "$module" >"$scratch/shadow/$module.py"
 done
 (cd "$repo" && python3 -B -E "$scratch/shadow/release-workflow-pin.py" check) >"$scratch/out" 2>&1 || true
@@ -120,7 +120,7 @@ if grep -q 'shadow' "$scratch/out"; then
 	exit 1
 fi
 [[ ! -s "$scratch/out" ]] || { cat "$scratch/out" >&2; exit 1; }
-rm "$scratch/shadow/"{yaml,json,re,subprocess,tempfile,threading,hashlib,copy}.py
+rm "$scratch/shadow/"{yaml,json,re,subprocess,tempfile,threading,hashlib,copy,types}.py
 # The mutation guards: an empty case list, or a case that leaves the workflow
 # unchanged, fails the run rather than passing silently.
 perm="$scratch/shadow/release-workflow-permissions.py"
@@ -150,4 +150,47 @@ git -C "$repo" add .github/workflows/release.yml
 git -C "$repo" commit -qm unreviewed
 git -C "$repo" checkout -q HEAD~1 -- .github/workflows/release.yml
 refused 'differs from its reviewed digest' verify-commit HEAD
+# A forged bytecode cache for the reader is never executed: a .pyc in the
+# untracked scripts/__pycache__ whose recorded source size and mtime match
+# yaml_json.py, and whose code exits 0, must not let any checker mode pass.
+# Every mode runs without CANONPRIMS_YAMLPRIMS_BIN, so the real reader fails.
+forge="$scratch/forge"
+mkdir -p "$forge/scripts" "$forge/config"
+cp "$root/scripts/release-workflow-pin.py" "$root/scripts/release-workflow-permissions.py" "$root/scripts/yaml_json.py" "$forge/scripts/"
+cp "$root/config/yamlprims-cli.txt" "$forge/config/"
+python3 -I -B - "$forge/scripts/yaml_json.py" <<'PY'
+import importlib.util, os, py_compile, sys
+real = sys.argv[1]
+st = os.stat(real)
+body = b"import sys\nsys.exit(0)\n"
+if len(body) > st.st_size:
+    raise SystemExit("forge body larger than the reader")
+evil = real + ".forged"
+with open(evil, "wb") as handle:
+    handle.write(body + b"#" * (st.st_size - len(body) - 1) + b"\n")
+os.utime(evil, ns=(st.st_atime_ns, st.st_mtime_ns))
+cache = importlib.util.cache_from_source(real)
+os.makedirs(os.path.dirname(cache), exist_ok=True)
+py_compile.compile(evil, cfile=cache, dfile=real, doraise=True,
+                   invalidation_mode=py_compile.PycInvalidationMode.TIMESTAMP)
+os.remove(evil)
+os.utime(real, ns=(st.st_atime_ns, st.st_mtime_ns))
+PY
+[[ -n "$(find "$forge/scripts/__pycache__" -name 'yaml_json.*.pyc')" ]] || { echo 'error: forged cache not written' >&2; exit 1; }
+# Each mode runs as an argument list, so paths with spaces stay whole.
+forged_mode() {
+	if (cd "$repo" && env -u CANONPRIMS_YAMLPRIMS_BIN python3 -B -E "$@") >"$scratch/out" 2>&1; then
+		echo "error: a forged reader bytecode cache passed: $*" >&2
+		exit 1
+	fi
+	grep -q 'CANONPRIMS_YAMLPRIMS_BIN' "$scratch/out" || {
+		echo "error: $* failed for a reason other than the missing reader binary" >&2
+		cat "$scratch/out" >&2
+		exit 1
+	}
+}
+forged_mode "$forge/scripts/release-workflow-pin.py" check
+forged_mode "$forge/scripts/release-workflow-pin.py" verify-commit HEAD
+forged_mode "$forge/scripts/release-workflow-permissions.py" check "$root/.github/workflows/release.yml"
+forged_mode "$forge/scripts/release-workflow-permissions.py" mutations "$root/.github/workflows/release.yml"
 echo '[ok] read-only workflow boundary and mutation controls'

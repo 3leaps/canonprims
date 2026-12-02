@@ -17,26 +17,38 @@ import os
 import sys
 
 # Import the standard library only: never a module from this script's
-# directory or the working directory. The YAML helper is loaded by its path.
+# directory or the working directory. The YAML helper is compiled from its source.
 _here = os.path.dirname(os.path.abspath(__file__))
 _untrusted = {os.path.realpath(p) for p in (_here, os.getcwd())}
 sys.path[:] = [p for p in sys.path if p not in ("", ".") and os.path.realpath(p) not in _untrusted]
 sys.dont_write_bytecode = True
 import copy  # noqa: E402
-import importlib.util  # noqa: E402
 import re  # noqa: E402
+import types  # noqa: E402
 
-_spec = importlib.util.spec_from_file_location("canonprims_yaml_json", os.path.join(_here, "yaml_json.py"))
-yaml_json = importlib.util.module_from_spec(_spec)
-_spec.loader.exec_module(yaml_json)
+
+def _load_reader():
+    """Compile and run the reader from its source bytes. Never through the
+    import system, which would execute a cached .pyc from the untracked
+    scripts/__pycache__ whenever its recorded source size and mtime match."""
+    path = os.path.join(_here, "yaml_json.py")
+    with open(path, "rb") as handle:
+        source = handle.read()
+    module = types.ModuleType("canonprims_yaml_json")
+    module.__file__ = path
+    exec(compile(source, path, "exec", dont_inherit=True), module.__dict__)
+    return module
+
+
+yaml_json = _load_reader()
 
 ACTIONS = {"actions/checkout", "actions/upload-artifact", "dtolnay/rust-toolchain"}
 RUNNERS = {"ubuntu-24.04", "macos-15", "windows-2025", "ubuntu-latest-arm64-s", "windows-latest-arm64-s"}
-SBOM_IMAGE = "ghcr.io/fulmenhq/sbom-tools@sha256:954267f9aca809b89af42bb97471a3c4d7b93c385c5625829b244b17b252fbde"
+SBOM_IMAGE = "ghcr.io/fulmenhq/sbom-tools@sha256:b873d97b18f9b6b06faff990009e5198379fdab16c1fbc8c1fe4b0c0e351ac1b"
 # PyPA manylinux2014 images (glibc 2.17) for the Linux wheels, tag
-# 2026.10.20-1 of each, pinned by digest.
-MANYLINUX_AMD64 = "quay.io/pypa/manylinux2014_x86_64@sha256:d6b5342c73e51b8eacd114cb41733798b749494d0a749cef0bd76c99fb47d5c6"
-MANYLINUX_ARM64 = "quay.io/pypa/manylinux2014_aarch64@sha256:d41ea3e9c9ad7a47e393673d0e8acba58fa411ceff58bc6b88bca38795ec938e"
+# 2026.11.21-1 of each, pinned by digest.
+MANYLINUX_AMD64 = "quay.io/pypa/manylinux2014_x86_64@sha256:8a79ff36ce155d8f242dc8013d73c5e8bbe937defb15de7d7afb342c1ab537f4"
+MANYLINUX_ARM64 = "quay.io/pypa/manylinux2014_aarch64@sha256:382236bfd11d86894d9792a6fa5286190b8dd3d075a7032284e123c288711e4f"
 # Each must be the start of an executable line in the verify job.
 MANDATORY = (
     '(cd "$tool_dir" && sha256sum --check "$GITHUB_WORKSPACE/config/release/decernor-ci-sha256.txt")',
@@ -57,8 +69,8 @@ FORBIDDEN_COMMANDS = re.compile(
 )
 CHECKOUT_ACTION = "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1"
 UPLOAD_ARTIFACT_ACTION = "actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9"
-DOWNLOAD_ARTIFACT_ACTION = "actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c"
-RUST_TOOLCHAIN_ACTION = "dtolnay/rust-toolchain@6c977a6ca4077a0ceb28ffbe03f59d46e9ac8772"
+DOWNLOAD_ARTIFACT_ACTION = "actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333"
+RUST_TOOLCHAIN_ACTION = "dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc"
 PYPI_PUBLISH_ACTION = "pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086"
 SETUP_NODE_ACTION = "actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1"
 
@@ -257,7 +269,7 @@ PROFILES = {
                 }
             }
         },
-        "workflow_env": {"NODE_VERSION": "22.23.4"},
+        "workflow_env": {"NODE_VERSION": "22.23.5"},
         "verify_outputs": VERIFY_OUTPUTS,
         "images": [],
         "boundary": "./scripts/release-stage-published.sh",
@@ -947,12 +959,12 @@ def mutations(text):
         sub("          ./scripts/release-validate-pin.sh\n", "          echo ./scripts/release-validate-pin.sh\n"),
         sub("          python3 -I scripts/release-source-check.py", "          : python3 -I scripts/release-source-check.py"),
         sub("    needs: verify\n", ""),
-        sub("sbom-tools@sha256:954267", "sbom-tools@sha256:000000"),
+        sub("sbom-tools@sha256:b873d9", "sbom-tools@sha256:000000"),
         sub(SBOM_IMAGE, "ghcr.io/fulmenhq/sbom-tools:latest"),
         # Each wheel image: another digest, a moving tag, or the two swapped.
-        sub("manylinux2014_x86_64@sha256:d6b534", "manylinux2014_x86_64@sha256:000000"),
+        sub("manylinux2014_x86_64@sha256:8a79ff", "manylinux2014_x86_64@sha256:000000"),
         sub(MANYLINUX_AMD64, "quay.io/pypa/manylinux2014_x86_64:latest"),
-        sub("manylinux2014_aarch64@sha256:d41ea3", "manylinux2014_aarch64@sha256:000000"),
+        sub("manylinux2014_aarch64@sha256:382236", "manylinux2014_aarch64@sha256:000000"),
         sub(MANYLINUX_ARM64, "quay.io/pypa/manylinux2014_aarch64:latest"),
         # A container only from the reviewed wheel-build step, its image the
         # operand docker runs and bound to the target (RELB-DV-04 shapes).
