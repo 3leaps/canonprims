@@ -12,8 +12,9 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 - `make ts-runtime-gate` (and a CI job) runs the TypeScript package in
   headless Chrome under `default-src 'none'; script-src 'self'` and in a
   pinned workerd release with Node.js compatibility off; every corpus case
-  must agree with Node.js, with no policy violation on the package's pages
-  (judged from the CSP violation reports Chrome sends to the test server).
+  must agree with Node.js, with no policy violation from the package: the
+  CSP violation reports Chrome sends to the test server for each package
+  page must be exactly one, the `eval` canary the page runs after the corpus.
   Each environment's controls, run in pages and a worker that never load the
   package, must show it refuses WebAssembly compilation, string evaluation
   and (in workerd) `node:fs`, while WebAssembly compiles on a page that
@@ -51,8 +52,11 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
   `check_canonical_set` / `checkCanonicalSet` and `assemble_canonical_set` /
   `assembleCanonicalSet`, with the two set-only refusal codes in a new
   `SET_CODES`; `CODES` is unchanged
-- `make crosscheck` compares Rust, Go and Python byte for byte (corpus, generated
-  inputs and every helper); `make ts-check` compares TypeScript with the same
+- `make crosscheck` compares Rust, Go and Python byte for byte (corpus,
+  generated inputs, and the vector, canonical-set and NDJSON helpers;
+  the vector-from-canonical-bytes constructor is tested in each language
+  but not compared);
+  `make ts-check` compares TypeScript with the same
   Rust outputs. `make deps-check` refuses any runtime dependency of the Python
   or TypeScript package
 - Release tooling: the workflow checkers (`scripts/release-workflow-pin.py`,
@@ -110,9 +114,10 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
   another path. `docs/decisions/PDR-0002-dependency-and-build-policy.md`
   records the check's scope
 - CI tool downloads (`scripts/ci-install-tools.sh`,
-  `scripts/ci-install-yamlprims.sh`) retry on any transfer error, not only
-  on the HTTP statuses curl treats as transient; every download is still
-  checked against its pinned SHA-256
+  `scripts/ci-install-yamlprims.sh`) pass `--retry-all-errors`, so curl
+  retries every error, not only the timeouts and HTTP statuses it treats as
+  transient; every download is still checked against its pinned SHA-256
+  before it is unpacked or run
 - `.fulmen/repo.yaml` and the README describe the four implementations
 
 ## [0.1.5] - 2026-11-09
