@@ -12,6 +12,15 @@ set -euo pipefail
 root="$(cd "$(dirname "$0")/.." && pwd -P)"
 # Test imports must not leave bytecode in the source tree.
 export PYTHONDONTWRITEBYTECODE=1
+# The suites run inside `make release-preflight`, where the ceremony
+# environment is loaded. They use only their own fixtures, so every operator
+# setting is dropped except the paths of the three checker tools.
+for name in $(compgen -e); do
+	case "$name" in
+	CANONPRIMS_DECERNOR_BIN | CANONPRIMS_YAMLPRIMS_BIN | CANONPRIMS_LIMENSAFE_BIN) ;;
+	CANONPRIMS_* | LIMENSAFE_*) unset "$name" ;;
+	esac
+done
 cd "$root"
 # Every *.test.sh in scripts/ runs, and the set must equal
 # config/release/tooling-suites.txt: adding or deleting a suite is a reviewed
