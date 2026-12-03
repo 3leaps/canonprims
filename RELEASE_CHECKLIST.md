@@ -135,7 +135,9 @@ tag verification checks the pin in the tagged commit. To change one:
 
 - [ ] Record in `docs/releases/vX.Y.Z.md` (in a follow-up commit after the
   release) the runner group and the runner image version from the job logs of
-  the two arm64 cells, which have no versioned runner label.
+  the two arm64 cells, which have no versioned runner label. The image version
+  is the `Version` line after `Image:`, not the Runner Image Provisioner
+  version.
 
 ## 4. GitHub release (draft, then publish)
 
