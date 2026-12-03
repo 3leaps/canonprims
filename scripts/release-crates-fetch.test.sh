@@ -41,7 +41,8 @@ case "$1 $2" in
 'run list')
 	# The fixture answers only for the workflow and event the caller asks for.
 	[[ "$*" == *"--workflow ${RUN_WORKFLOW:-release.yml} "* && "$*" == *"\"${RUN_EVENT:-push}\""* ]] || { echo '[]'; exit 0; }
-	[[ "${MULTIPLE:-0}" == 0 ]] && echo '[7]' || echo '[7,8]' ;;
+	[[ "${MULTIPLE:-0}" == 0 ]] && echo '[{"id":7,"attempt":2,"createdAt":"2026-01-02T03:04:05Z"}]' ||
+		echo '[{"id":8,"attempt":1,"createdAt":"2026-01-02T04:00:00Z"},{"id":7,"attempt":2,"createdAt":"2026-01-02T03:04:05Z"}]' ;;
 'api repos/3leaps/canonprims/actions/runs/7')
 	if [[ "$*" == *'--jq'* ]]; then
 		[[ "${ATTEMPT_MOVED:-0}" == 0 ]] && echo 2 || echo 3
@@ -102,14 +103,22 @@ refused() {
 }
 
 # core comes from the tag push run of release.yml; json from a crates-verify.yml dispatch.
-fetch canonprims-core >/dev/null
+fetch canonprims-core >"$scratch/fetch.out"
+grep -qx "\[..\] downloading canonprims-core from release.yml run 7 attempt 2 (v1.2.3 at $commit)" "$scratch/fetch.out"
 [[ -f "$scratch/records/canonprims-core-1.2.3.crate" && -f "$scratch/records/canonprims-core.identity.json" ]]
 RUN_WORKFLOW=crates-verify.yml RUN_EVENT=workflow_dispatch fetch canonprims-json >/dev/null
 [[ -f "$scratch/records/canonprims-json-1.2.3.crate" ]]
-refused 'select an exact successful run' CRATE=canonprims-json
-refused 'select an exact successful run' RUN_WORKFLOW=crates-verify.yml RUN_EVENT=workflow_dispatch
+refused 'no successful crates-verify.yml run for v1.2.3' CRATE=canonprims-json
+refused 'no successful release.yml run for v1.2.3' RUN_WORKFLOW=crates-verify.yml RUN_EVENT=workflow_dispatch
 refused 'is not a published crate' CRATE=canonprims-cli
-refused 'select an exact successful run' MULTIPLE=1
+: >"$FIXTURE_CALLS"
+refused 'several successful release.yml runs' MULTIPLE=1
+grep -qx '  CANONPRIMS_CRATE_RUN_ID=8  # attempt 1, created 2026-01-02T04:00:00Z' "$scratch/output"
+grep -qx '  CANONPRIMS_CRATE_RUN_ID=7  # attempt 2, created 2026-01-02T03:04:05Z' "$scratch/output"
+if [[ -n "$(grep -v '^run list' "$FIXTURE_CALLS" || true)" ]]; then
+	echo 'error: went past run selection without a selected run' >&2
+	exit 1
+fi
 refused 'is not a successful release.yml run' MULTIPLE=1 CANONPRIMS_CRATE_RUN_ID=9
 refused 'workflow identity mismatch' RUN_SHA=0000000000000000000000000000000000000000
 refused 'workflow identity mismatch' RUN_BRANCH=main

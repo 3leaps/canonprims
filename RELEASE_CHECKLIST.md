@@ -113,7 +113,8 @@ tag verification checks the pin in the tagged commit. To change one:
 - [ ] `make release-verify-tag`: message bytes, tagger, target, and the
   signature against the pin committed in the tagged commit.
 - [ ] `make release-push-tag`: one push, then the remote object is
-  re-verified.
+  re-verified; prints the tag object and the commit as
+  `CANONPRIMS_EXPECTED_TAG_OBJECT=` and `CANONPRIMS_EXPECTED_COMMIT=` lines.
 - [ ] `make release-verify-remote-tag`: the tag verifies against the committed
   pin and the approved primary, and GitHub reports it verified.
 - [ ] Record the ceremony identity once, outside the repository, and keep
@@ -148,6 +149,9 @@ commit as inert git objects and never run its scripts.
 - [ ] `make release`: clean, download the exact successful workflow run,
   stage notes and public material from the tagged commit, checksum, create the
   draft, sign both manifests, verify and upload. The release stays a draft.
+  The download uses the one successful tag-push run at the anchored commit;
+  when there are several, it lists them and `CANONPRIMS_RELEASE_RUN_ID`
+  selects one.
   (In a two-step ceremony where unsigned staging runs before signing, run
   `make release-stage` first, inspect `dist/release/SHA256SUMS`, and then run
   `make release-sign`, `make release-upload` and `make release-publish` without
@@ -198,8 +202,8 @@ For each crate in order (`CRATE=canonprims-core`, then
 - [ ] `make release-crates-fetch CRATE=$CRATE`: downloads the package and its
   record from the exact successful run at the anchored commit and checks the
   record names the tag object, the commit, that run and attempt, and the
-  archive digest. `CANONPRIMS_CRATE_RUN_ID` selects the run when there is
-  more than one.
+  archive digest. When there is more than one successful run, it lists them
+  and `CANONPRIMS_CRATE_RUN_ID` selects one.
 - [ ] `make release-crate-dry-run CRATE=$CRATE`: the local package (no
   compile) equals the CI-verified archive; nothing is uploaded.
 - [ ] `make release-crate-publish CRATE=$CRATE`: after a typed confirmation,
