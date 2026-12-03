@@ -4,7 +4,7 @@
 schema: "contract:taxonomy/v0/repo-declaration.schema.json"
 class: prims
 profile: B              # locked parallel pure-Go and Rust implementations
-profile_status: locked  # both trees pass conformance/canonical-json/v0 byte for byte
+profile_status: locked  # all four trees (Rust, Go, Python, TypeScript) pass conformance/canonical-json/v0 byte for byte
 leaf: true              # depends on no other prim; scripts/deps-check.sh enforces it
 category: library
 env_prefix: CANONPRIMS_

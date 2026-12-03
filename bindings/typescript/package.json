@@ -1,6 +1,6 @@
 {
   "name": "@3leaps/canonprims",
-  "version": "0.1.5",
+  "version": "0.2.0",
   "description": "Canonical serialization for structured data: RFC 8785 JSON over a strict I-JSON loader (pure TypeScript, no dependencies)",
   "license": "MIT OR Apache-2.0",
   "repository": {

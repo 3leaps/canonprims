@@ -39,8 +39,8 @@ checker (see Development).
 | --- | --- | --- |
 | Rust | `canonprims-core`, `canonprims-json` (crates.io) | shipped with v0.1.1 |
 | Go | `github.com/3leaps/canonprims` (package `canon`) | shipped with v0.1.1 |
-| TypeScript | `@3leaps/canonprims` (npm), a native TypeScript implementation with no dependencies | shipped with v0.1.2 |
-| Python | `canonprims` (PyPI), a pure-Python implementation with no dependencies | shipped with v0.1.2 |
+| TypeScript | `@3leaps/canonprims` (npm), a native TypeScript implementation with no dependencies | shipped with v0.1.2; native from v0.2.0 |
+| Python | `canonprims` (PyPI), a pure-Python implementation with no dependencies | shipped with v0.1.2; pure Python from v0.2.0 |
 
 The four implementations are independent and pass the same corpus; their
 outputs are compared byte for byte on generated input. Releases 0.1.2 to
@@ -50,7 +50,7 @@ implementation; see `bindings/python/README.md` and
 
 ## Status
 
-0.1.1 was the first release; 0.1.2 adds the Python and TypeScript bindings; 0.1.3 adds OIDC Trusted Publishing for PyPI and npm and published-release registry verification; 0.1.5 renames the command from `canon` to `canonprims` and adds vector, NDJSON-prefix and canonical-set helpers. While the version is 0.x the API may still change between minor releases.
+0.1.1 was the first release; 0.1.2 adds the Python and TypeScript bindings; 0.1.3 adds OIDC Trusted Publishing for PyPI and npm and published-release registry verification; 0.1.5 renames the command from `canon` to `canonprims` and adds vector, NDJSON-prefix and canonical-set helpers; 0.2.0 replaces the Rust-built Python and TypeScript packages with pure-Python and native TypeScript implementations, which also expose the composition helpers. While the version is 0.x the API may still change between minor releases.
 
 ## Use
 
@@ -71,7 +71,7 @@ $ echo '[{"id":"b"},{"id":"a"}]' | canonprims jcs --sort-set
 $ canonprims info
 {"corpus":"canonical-json/v0","corpus_digest":"sha256:...","scheme":"jcs/rfc8785","spec":"RFC 8785"}
 $ canonprims version --extended
-{"name":"canonprims","schemes":[{"corpus":"canonical-json/v0",...}],"version":"0.1.5"}
+{"name":"canonprims","schemes":[{"corpus":"canonical-json/v0",...}],"version":"0.2.0"}
 ```
 
 `--vector` writes the canonical bytes, their length and digest as one
