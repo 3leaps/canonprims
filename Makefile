@@ -231,7 +231,7 @@ release-prepare-tag-message: ## Prepare the per-tag annotation messages (outside
 	$(REQUIRE_RELEASE_TAG)
 	scripts/release-tag-operator.sh prepare-message
 
-release-tag: ## Create both release tags, signed and local only
+release-tag: ## Create the release tag, signed and local only
 	$(REQUIRE_RELEASE_TAG)
 	scripts/release-tag-operator.sh local-tag
 
