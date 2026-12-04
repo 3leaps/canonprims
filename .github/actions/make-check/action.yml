@@ -72,7 +72,8 @@ runs:
           echo "make is required on the runner" >&2
           exit 1
         fi
-        make --version | head -1
+        make_version="$(make --version)"
+        echo "${make_version%%$'\n'*}"
 
     - name: make check
       shell: bash
