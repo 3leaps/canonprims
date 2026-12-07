@@ -5,8 +5,9 @@
 //! line, default limits.
 //!
 //! An optional argument selects the operation, exactly as the Go driver
-//! (`canon/internal/difftool`) does: `jcs` (default), `vector`, `sort-set`,
-//! `check-set`, `ndjson[:N]`, `ndjson-set[:N]`. An unknown one exits 2.
+//! (`canon/internal/difftool`) does: `jcs` (default), `vector`,
+//! `vector-canonical`, `sort-set`, `check-set`, `ndjson[:N]`,
+//! `ndjson-set[:N]`. An unknown one exits 2.
 
 use std::io::{self, BufRead, BufWriter, Write};
 use std::num::NonZeroUsize;
@@ -34,6 +35,11 @@ fn operation(mode: &str) -> Option<Operation> {
         "vector" => {
             return Some(Box::new(|i, l| {
                 canonprims_json::vector(i, l).map(|v| v.to_json())
+            }))
+        }
+        "vector-canonical" => {
+            return Some(Box::new(|i, l| {
+                canonprims_json::Vector::from_canonical(i.to_vec(), l).map(|v| v.to_json())
             }))
         }
         "sort-set" => return Some(Box::new(canonprims_json::sort_canonical_set)),

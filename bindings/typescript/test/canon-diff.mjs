@@ -2,8 +2,9 @@
 // Differential driver (docs/spec/jcs-rfc8785.md, "Conformance harness
 // protocol"): one lowercase-hex input per stdin line, one result per stdout
 // line, default limits. An optional argument selects the operation, as the
-// Rust and Go drivers do: `jcs` (default), `vector`, `sort-set`, `check-set`,
-// `ndjson[:N]`, `ndjson-set[:N]`. An unknown one exits 2.
+// Rust and Go drivers do: `jcs` (default), `vector`, `vector-canonical`,
+// `sort-set`, `check-set`, `ndjson[:N]`, `ndjson-set[:N]`. An unknown one
+// exits 2.
 import { readFileSync, writeSync } from "node:fs";
 
 import * as c from "@3leaps/canonprims";
@@ -28,6 +29,8 @@ function operation(mode) {
       return (i) => c.canonicalize(i, L);
     case "vector":
       return (i) => c.vector(i, L).json();
+    case "vector-canonical":
+      return (i) => c.vectorOfCanonical(i, L).json();
     case "sort-set":
       return (i) => c.sortCanonicalSet(i, L);
     case "check-set":

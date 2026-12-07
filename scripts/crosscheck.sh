@@ -107,7 +107,7 @@ for seed in ${seeds}; do
   echo "crosscheck: seed ${seed} agrees (${count} inputs, ${ok} accepted)" >&2
 done
 
-compose_ops="vector sort-set check-set ndjson ndjson:1 ndjson:3 ndjson-set ndjson-set:2"
+compose_ops="vector vector-canonical sort-set check-set ndjson ndjson:1 ndjson:3 ndjson-set ndjson-set:2"
 for seed in ${seeds}; do
   "${python}" -I scripts/crosscheck-gen.py "${seed}" "${count}" compose > "${work}/compose.${seed}"
   for op in ${compose_ops}; do
