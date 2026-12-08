@@ -4,8 +4,8 @@ protocol"): one hex-encoded input per stdin line, one result per stdout line,
 default limits.
 
 An optional argument selects the operation, as the Rust and Go drivers do:
-``jcs`` (default), ``vector``, ``sort-set``, ``check-set``, ``ndjson[:N]``,
-``ndjson-set[:N]``. An unknown one exits 2.
+``jcs`` (default), ``vector``, ``vector-canonical``, ``sort-set``,
+``check-set``, ``ndjson[:N]``, ``ndjson-set[:N]``. An unknown one exits 2.
 """
 
 from __future__ import annotations
@@ -46,6 +46,8 @@ def operation(mode: str) -> Optional[Operation]:
         return canonprims.canonicalize
     if mode == "vector":
         return lambda data, limits: canonprims.vector(data, limits).to_json()
+    if mode == "vector-canonical":
+        return lambda data, limits: canonprims.vector_of_canonical(data, limits).to_json()
     if mode == "sort-set":
         return canonprims.sort_canonical_set
     if mode == "check-set":

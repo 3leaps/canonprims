@@ -22,7 +22,7 @@ root="$(cd "$(dirname "$0")/.." && pwd)"
 python="${PYTHON:-python3}"
 seeds="${CROSSCHECK_SEEDS:-20261022 20261023}"
 count="${CROSSCHECK_COUNT:-5000}"
-compose_ops="vector sort-set check-set ndjson ndjson:1 ndjson:3 ndjson-set ndjson-set:2"
+compose_ops="vector vector-canonical sort-set check-set ndjson ndjson:1 ndjson:3 ndjson-set ndjson-set:2"
 work="$(mktemp -d "${TMPDIR:-/tmp}/canonprims-python.XXXXXX")"
 trap 'rm -rf "${work}"' EXIT
 cd "${root}"

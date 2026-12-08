@@ -47,9 +47,24 @@ func TestRunFailsOnWriteError(t *testing.T) {
 	}
 }
 
+// On canonical input, vector-canonical writes what vector writes.
+func TestVectorCanonicalMatchesVector(t *testing.T) {
+	for _, in := range []string{"7b7d", "5b312c325d", "7b2261223a317d"} {
+		var want, got, errOut bytes.Buffer
+		if code := run("vector", strings.NewReader(in+"\n"), &want, &errOut); code != 0 || !strings.HasPrefix(want.String(), "ok ") {
+			t.Fatalf("vector %s: exit %d, stdout %q", in, code, want.String())
+		}
+		if code := run("vector-canonical", strings.NewReader(in+"\n"), &got, &errOut); code != 0 || got.String() != want.String() {
+			t.Fatalf("vector-canonical %s: exit %d, stdout %q, want %q", in, code, got.String(), want.String())
+		}
+	}
+}
+
 func TestOperations(t *testing.T) {
 	cases := []struct{ mode, in, want string }{
 		{"jcs", "7b7d", "ok 7b7d\n"},
+		{"vector-canonical", "7b2261223a20317d", "not_canonical\n"},
+		{"vector-canonical", "ff", "invalid_utf8\n"},
 		{"sort-set", "5b322c315d", "ok 5b312c325d\n"},
 		{"sort-set", "5b312c315d", "duplicate_set_element\n"},
 		{"check-set", "5b322c315d", "not_canonical\n"},

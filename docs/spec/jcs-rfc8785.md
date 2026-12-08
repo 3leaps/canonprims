@@ -300,6 +300,7 @@ empty input. For each line it writes exactly one line to stdout:
 
 The driver always uses the default limits. It exits 0 when it reaches the end
 of its input. An optional argument selects a composition helper instead
-of `canonicalize`: `vector`, `sort-set`, `check-set` (writes the input when it
+of `canonicalize`: `vector`, `vector-canonical` (the vector of input that
+must already be canonical), `sort-set`, `check-set` (writes the input when it
 is already a canonical set), `ndjson[:N]` and `ndjson-set[:N]` (the NDJSON
 lines assembled as a canonical set), where `N` is the head. A line that is not valid hex is a usage error: exit 2.

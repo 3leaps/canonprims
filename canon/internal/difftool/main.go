@@ -8,7 +8,8 @@
 // valid hex or when a write fails (a truncated result must never exit 0).
 //
 // An optional argument selects the operation applied to each input:
-// "jcs" (the default), "vector" (the vector JSON), "sort-set", "check-set"
+// "jcs" (the default), "vector" (the vector JSON), "vector-canonical" (the
+// vector JSON of input that must already be canonical), "sort-set", "check-set"
 // (writes the input when it is already a canonical set), "ndjson[:N]" and
 // "ndjson-set[:N]" (NDJSON elements assembled as a canonical set). N is the
 // head; without it every line is used. An unknown operation exits 2.
@@ -58,6 +59,14 @@ func operationFor(mode string) (operation, bool) {
 	case "vector":
 		return func(in []byte, l canon.Limits) ([]byte, error) {
 			v, err := canon.VectorOf(in, l)
+			if err != nil {
+				return nil, err
+			}
+			return v.JSON(), nil
+		}, true
+	case "vector-canonical":
+		return func(in []byte, l canon.Limits) ([]byte, error) {
+			v, err := canon.VectorOfCanonical(in, l)
 			if err != nil {
 				return nil, err
 			}
