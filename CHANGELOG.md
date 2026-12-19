@@ -7,6 +7,26 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ## [Unreleased]
 
+## [0.2.1] - 2026-12-19
+
+- Documentation: `README.md` names [yamlprims](https://github.com/3leaps/yamlprims)
+  and [canondocs](https://github.com/3leaps/canondocs) as the route for YAML
+  input while keeping `canonprims` a leaf with no YAML dependency
+- Documentation: add `docs/guides/yaml-config-digest.md`, covering the
+  `canondocs` CLI and Go (`yamlprims` + `canonprims`) recipes for digesting a
+  YAML config file, the fail-closed refusal set, and digest stability
+- Release tooling: bump the pinned `yamlprims` host CLI in
+  `config/yamlprims-cli.txt` from `v0.3.1` to `v0.4.0` (verified archive and
+  extracted binary SHA-256s for all five platforms)
+- Cross-language tests: compare the vector-from-canonical-bytes constructor
+  (`vector_of_canonical` / `VectorOfCanonical` / `vectorOfCanonical`) byte for
+  byte across Rust, Go, Python and TypeScript in `make crosscheck`,
+  `make python-check` and `make ts-check` (#32)
+- Release tooling and CI: print the pushed tag identity and list candidate
+  workflow runs during release staging (#30), print the `make` version without
+  a pipe in the `make-check` composite action (#31), and record the `v0.2.0`
+  arm64 runner images while correcting `v0.1.5` (#29)
+
 ## [0.2.0] - 2026-12-02
 
 - `make ts-runtime-gate` (and a CI job) runs the TypeScript package in
@@ -252,7 +272,8 @@ listed here ships in 0.1.1.
 - Public-surface checks: a vocabulary-free content check of tracked files in
   `make check`, and a maintainer-only limensafe scan in `make pr-final`
 
-[Unreleased]: https://github.com/3leaps/canonprims/compare/v0.2.0...HEAD
+[Unreleased]: https://github.com/3leaps/canonprims/compare/v0.2.1...HEAD
+[0.2.1]: https://github.com/3leaps/canonprims/compare/v0.2.0...v0.2.1
 [0.2.0]: https://github.com/3leaps/canonprims/compare/v0.1.5...v0.2.0
 [0.1.5]: https://github.com/3leaps/canonprims/compare/v0.1.4...v0.1.5
 [0.1.4]: https://github.com/3leaps/canonprims/compare/v0.1.3...v0.1.4
