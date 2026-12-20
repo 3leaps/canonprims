@@ -1390,7 +1390,7 @@ def main() -> None:
     if scope not in ("all", "pypi", "npm"):
         fail(f"unknown registry scope {scope!r} (all, pypi, or npm)")
 
-    attempts = int(os.environ.get("CANONPRIMS_REGISTRY_POLL_ATTEMPTS", "12"))
+    attempts = int(os.environ.get("CANONPRIMS_REGISTRY_POLL_ATTEMPTS", "30"))
     sleep_sec = float(os.environ.get("CANONPRIMS_REGISTRY_POLL_SLEEP", "10"))
     if attempts < 1 or sleep_sec < 0:
         fail("invalid poll settings")
