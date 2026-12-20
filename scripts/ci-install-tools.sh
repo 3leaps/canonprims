@@ -41,6 +41,20 @@ fetch() {
   fi
 }
 
+extract_zip() {
+  local archive="$1"
+  if command -v unzip > /dev/null 2>&1; then
+    unzip -q -o "${archive}"
+  elif python3 -I -c 'import zipfile' > /dev/null 2>&1; then
+    python3 -I -m zipfile -e "${archive}" .
+  elif python -I -c 'import zipfile' > /dev/null 2>&1; then
+    python -I -m zipfile -e "${archive}" .
+  else
+    echo "need unzip or python to extract ${archive}" >&2
+    exit 1
+  fi
+}
+
 mkdir -p "${dest}"
 # Work inside dest with relative names: GNU tar on Windows reads "D:\..."
 # as a remote host specification.
@@ -49,7 +63,7 @@ cd "${dest}"
 name="goneat_v0.6.9_${goneat}"
 fetch "${name}" "https://github.com/fulmenhq/goneat/releases/download/v0.6.9/${name}"
 case "${name}" in
-  *.zip) unzip -q -o "${name}" ;;
+  *.zip) extract_zip "${name}" ;;
   *) tar -xzf "${name}" goneat ;;
 esac
 

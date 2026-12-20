@@ -71,7 +71,7 @@ $ echo '[{"id":"b"},{"id":"a"}]' | canonprims jcs --sort-set
 $ canonprims info
 {"corpus":"canonical-json/v0","corpus_digest":"sha256:...","scheme":"jcs/rfc8785","spec":"RFC 8785"}
 $ canonprims version --extended
-{"name":"canonprims","schemes":[{"corpus":"canonical-json/v0",...}],"version":"0.2.0"}
+{"name":"canonprims","schemes":[{"corpus":"canonical-json/v0",...}],"version":"0.2.1"}
 ```
 
 `--vector` writes the canonical bytes, their length and digest as one
@@ -138,7 +138,12 @@ defects, are in [docs/spec/jcs-rfc8785.md](docs/spec/jcs-rfc8785.md).
 
 - **No Unicode normalization.** Strings are canonicalized as given, and NFC
   is the caller's policy.
-- **No YAML or other formats.** Convert to JSON first.
+- **No YAML or other formats.** canonprims stays a leaf with no YAML
+  dependency. For YAML input, project to I-JSON with
+  [yamlprims](https://github.com/3leaps/yamlprims) and pass the result to
+  canonprims, or use the [canondocs](https://github.com/3leaps/canondocs)
+  command line directly; see
+  [docs/guides/yaml-config-digest.md](docs/guides/yaml-config-digest.md).
 - **No schema validation.**
 
 ## Development

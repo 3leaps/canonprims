@@ -6,6 +6,28 @@ The latest three releases, newest first. The complete history is in
 
 ---
 
+## v0.2.1 - 2026-12-19
+
+Documentation, cross-language test coverage, and host-tool pin updates for the
+YAML+JSON canonical digest pair. The canonicalization behavior, public APIs,
+refusal codes, and conformance corpus are unchanged from 0.2.0.
+
+- `README.md` points YAML users to `yamlprims` and `canondocs` while keeping
+  `canonprims` a leaf with no YAML dependency.
+- New guide `docs/guides/yaml-config-digest.md` with verified `canondocs` CLI
+  and Go (`yamlprims` + `canonprims`) recipes, refusal reference, and digest
+  stability guidance.
+- Workflow-checker host CLI pin (`config/yamlprims-cli.txt`) bumped to
+  `yamlprims v0.4.0`.
+- Cross-language differential checks now also compare the
+  vector-from-canonical-bytes constructor across Rust, Go, Python and
+  TypeScript; release staging prints the pushed tag identity and candidate
+  workflow runs.
+
+Details: [docs/releases/v0.2.1.md](docs/releases/v0.2.1.md).
+
+---
+
 ## v0.2.0 - 2026-12-02
 
 canonprims now has four independent implementations of `jcs/rfc8785`: Rust,
@@ -46,20 +68,3 @@ bindings and conformance corpus are unchanged.
   published 0.1.0 to 0.1.4 release still expects its `canon-*` names.
 
 Details: [docs/releases/v0.1.5.md](docs/releases/v0.1.5.md).
-
----
-
-## v0.1.4 - 2026-10-31
-
-Release preflight alignment for read-only GitHub Actions `GITHUB_TOKEN`
-execution inside `registry-publish.yml`. The library, bindings, conformance
-corpus and `canon` command are unchanged from 0.1.3.
-
-- `scripts/release-github-preflight.sh`: handles `GITHUB_TOKEN` (`contents: read`)
-  responses under `GITHUB_ACTIONS=true` (redacted `bypass_actors: null` on tag
-  rulesets and release `.immutable == true` verification when
-  `/immutable-releases` requires `Administration` scope), while keeping strict
-  admin checks on maintainer preflight.
-- Records `v0.1.3` arm64 runner image versions in `docs/releases/v0.1.3.md`.
-
-Details: [docs/releases/v0.1.4.md](docs/releases/v0.1.4.md).

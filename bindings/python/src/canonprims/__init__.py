@@ -45,7 +45,7 @@ __all__ = [
     "vector_of_canonical",
 ]
 
-__version__: Final[str] = "0.2.0"
+__version__: Final[str] = "0.2.1"
 
 Input = Union[bytes, bytearray, memoryview, str]  # or any buffer exporter
 
