@@ -13,6 +13,10 @@ CLI, which composes both libraries in a single binary:
 YAML 1.2.2 Core Schema -> RFC 7493 I-JSON (yamlprims) -> RFC 8785 JCS (canonprims) -> SHA-256
 ```
 
+For an overview of the full pair across `yamlprims`, `canonprims`, and
+`canondocs`, see
+[canondocs `docs/guides/yaml-json-digest-pair.md`](https://github.com/3leaps/canondocs/blob/main/docs/guides/yaml-json-digest-pair.md).
+
 ## Example input
 
 Given `policy.yaml`:
